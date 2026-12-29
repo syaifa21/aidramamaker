@@ -16,7 +16,16 @@ from agents.producer import ProducerAgent
 from agents.showrunner import ShowrunnerAgent
 from agents.social_packager import SocialPackagerAgent
 from core.config import AppConfig
-from core.schemas import DialogueLine, EpisodeScript, RenderOutputSummary, Scene, SocialMediaPack, ThemePreset, slugify_id
+from core.schemas import (
+    VISUAL_STYLE_PRESETS,
+    DialogueLine,
+    EpisodeScript,
+    RenderOutputSummary,
+    Scene,
+    SocialMediaPack,
+    ThemePreset,
+    slugify_id,
+)
 from core.storage import StudioStorage
 from core.video_editor import VideoEditor, open_in_system_player
 
@@ -55,9 +64,10 @@ class EpisodeStudioView(ctk.CTkFrame):
         self._is_busy: bool = False
         self._action_buttons: list[ctk.CTkButton] = []
 
-        # Theme Presets state
+        # Theme & Visual Style Presets state
         self._themes_by_name: dict[str, ThemePreset] = {}
         self.selected_theme: Optional[ThemePreset] = None
+        self.selected_visual_style_preset: str = "realistic_human"
 
         # UI state caches
         self._actor_checkbox_vars: dict[str, ctk.BooleanVar] = {}
@@ -336,14 +346,29 @@ class EpisodeStudioView(ctk.CTkFrame):
         self.num_scenes_option.set("3")
         self.num_scenes_option.grid(row=7, column=1, sticky="ew", padx=14, pady=(2, 8))
 
-        ctk.CTkLabel(left, text="Gaya Visual Serial", font=ctk.CTkFont(size=12, weight="bold")).grid(
-            row=8, column=0, columnspan=2, sticky="w", padx=14
+        style_box = ctk.CTkFrame(left, fg_color="#0F172A", corner_radius=8)
+        style_box.grid(row=8, column=0, columnspan=2, rowspan=2, sticky="ew", padx=14, pady=(2, 8))
+        style_box.grid_columnconfigure(0, weight=1)
+
+        ctk.CTkLabel(
+            style_box,
+            text="Pilihan Style Visual (Bisa Digabung dengan Tema Mana Saja)",
+            font=ctk.CTkFont(size=12, weight="bold"),
+            text_color="#FDE68A",
+        ).grid(row=0, column=0, sticky="w", padx=10, pady=(8, 4))
+
+        style_labels = [info["label"] for info in VISUAL_STYLE_PRESETS.values()]
+        self.visual_style_preset_seg = ctk.CTkSegmentedButton(
+            style_box,
+            values=style_labels,
+            command=self._on_select_visual_style,
         )
-        self.visual_style_entry = ctk.CTkEntry(left, height=32)
-        self.visual_style_entry.insert(
-            0, "Cinematic 35mm film photography, moody neon lighting, natural skin textures, 4K realistic"
-        )
-        self.visual_style_entry.grid(row=9, column=0, columnspan=2, sticky="ew", padx=14, pady=(2, 8))
+        self.visual_style_preset_seg.set(VISUAL_STYLE_PRESETS["realistic_human"]["label"])
+        self.visual_style_preset_seg.grid(row=1, column=0, sticky="ew", padx=10, pady=(0, 6))
+
+        self.visual_style_entry = ctk.CTkEntry(style_box, height=30)
+        self.visual_style_entry.insert(0, VISUAL_STYLE_PRESETS["realistic_human"]["prompt"])
+        self.visual_style_entry.grid(row=2, column=0, sticky="ew", padx=10, pady=(0, 10))
 
         ctk.CTkLabel(left, text="Ide Cerita / Topik Episode *", font=ctk.CTkFont(size=12, weight="bold")).grid(
             row=10, column=0, columnspan=2, sticky="w", padx=14
@@ -1027,6 +1052,17 @@ class EpisodeStudioView(ctk.CTkFrame):
         self._apply_theme_preset(theme)
         self._append_log(f"Tema aktif diganti ke '{theme.name}' ({theme.aspect_ratio}, {theme.default_num_scenes} scene).")
 
+    def _on_select_visual_style(self, selected_label: str) -> None:
+        matched_key = next(
+            (k for k, info in VISUAL_STYLE_PRESETS.items() if info["label"] == selected_label),
+            "realistic_human",
+        )
+        self.selected_visual_style_preset = matched_key
+        preset = VISUAL_STYLE_PRESETS[matched_key]
+        self.visual_style_entry.delete(0, "end")
+        self.visual_style_entry.insert(0, preset["prompt"])
+        self._append_log(f"Style visual dipilih: {preset['label']}.")
+
     def _apply_theme_preset(self, theme: ThemePreset) -> None:
         tag = "Bawaan" if theme.is_builtin else "Kustom"
         self.theme_desc_lbl.configure(
@@ -1041,8 +1077,14 @@ class EpisodeStudioView(ctk.CTkFrame):
         self.aspect_option.set(theme.aspect_ratio)
         self.num_scenes_option.set(str(theme.default_num_scenes))
 
-        self.visual_style_entry.delete(0, "end")
-        self.visual_style_entry.insert(0, theme.visual_style)
+        # Pertahankan style 2D/Lego/Roblox bila user sudah memilihnya; untuk Realistis Manusia pakai visual_style tema
+        if self.selected_visual_style_preset == "realistic_human":
+            self.visual_style_entry.delete(0, "end")
+            self.visual_style_entry.insert(0, theme.visual_style)
+        else:
+            preset = VISUAL_STYLE_PRESETS.get(self.selected_visual_style_preset, VISUAL_STYLE_PRESETS["realistic_human"])
+            self.visual_style_entry.delete(0, "end")
+            self.visual_style_entry.insert(0, preset["prompt"])
 
         self.idea_box.delete("1.0", "end")
         self.idea_box.insert("1.0", theme.default_idea)
@@ -1742,6 +1784,7 @@ class EpisodeStudioView(ctk.CTkFrame):
         aspect = self.aspect_option.get() or "16:9"
         num_scenes = int(self.num_scenes_option.get() or "3")
         visual_style = self.visual_style_entry.get().strip()
+        visual_style_preset = self.selected_visual_style_preset
         idea = self.idea_box.get("1.0", "end").strip()
         showrunner_instr = self.showrunner_instr_box.get("1.0", "end").strip()
         director_instr = self.director_instr_box.get("1.0", "end").strip()
@@ -1762,6 +1805,7 @@ class EpisodeStudioView(ctk.CTkFrame):
                 idea=idea,
                 genre=genre,
                 visual_style=visual_style,
+                visual_style_preset=visual_style_preset,
                 aspect_ratio=aspect,
                 num_scenes=num_scenes,
                 actors=actors,

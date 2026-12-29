@@ -263,5 +263,30 @@ class TestEndToEndMockPipeline(unittest.TestCase):
             self.storage.delete_theme("presenter_ai")
 
 
+        # 4. Verifikasi 4 Visual Style Presets (Realistis Manusia, 2D Realistis, 2D Lego, 2D Roblox)
+        from core.schemas import VISUAL_STYLE_PRESETS
+
+        for style_key, expected_token in [
+            ("realistic_human", "Photorealistic"),
+            ("2d_realistic", "2D cinematic"),
+            ("2d_lego", "LEGO"),
+            ("2d_roblox", "Roblox"),
+        ]:
+            ep_style = self.showrunner.generate_script(
+                series_title="Tes Style",
+                episode_number=1,
+                idea="Uji pergantian gaya visual.",
+                actors=actors[:1],
+                visual_style=VISUAL_STYLE_PRESETS[style_key]["prompt"],
+                visual_style_preset=style_key,
+                num_scenes=2,
+                mock_mode=True,
+            )
+            ep_style = self.director.build_prompts(ep_style, actor_map=actor_map, mock_mode=True)
+            self.assertIn(expected_token, ep_style.scenes[0].image_prompt or "")
+            if style_key != "realistic_human":
+                self.assertNotIn("Photorealistic live-action", ep_style.scenes[0].image_prompt or "")
+
+
 if __name__ == "__main__":
     unittest.main()

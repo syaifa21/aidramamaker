@@ -39,12 +39,22 @@ class TestDesktopUISmoke(unittest.TestCase):
                     app.show_view(key)
                     app.update_idletasks()
 
-                # 3. Uji pergantian tema tersimpan di Episode Studio
+                # 3. Uji pergantian tema tersimpan & 4 Visual Style Presets di Episode Studio
                 for theme_name in ("Presenter AI", "Drama AI", "Info Fakta Unik AI"):
                     app.studio_view._on_select_theme_by_name(theme_name)
                     app.update_idletasks()
                     self.assertIsNotNone(app.studio_view.selected_theme)
                     self.assertEqual(app.studio_view.selected_theme.name, theme_name)  # type: ignore[union-attr]
+
+                for style_label, expected_key in [
+                    ("Realistis Manusia", "realistic_human"),
+                    ("2D Realistis", "2d_realistic"),
+                    ("2D Lego", "2d_lego"),
+                    ("2D Roblox", "2d_roblox"),
+                ]:
+                    app.studio_view._on_select_visual_style(style_label)
+                    app.update_idletasks()
+                    self.assertEqual(app.studio_view.selected_visual_style_preset, expected_key)
 
                 # 4. Navigasi seluruh 4 tahap di Episode Studio
                 for stage in (1, 2, 3, 4, 1):

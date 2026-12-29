@@ -218,6 +218,7 @@ class ShowrunnerAgent:
         episode_title: str = "",
         genre: str = "Drama Thriller",
         visual_style: str = "Cinematic 35mm film photography, moody lighting, realistic skin texture, 4K",
+        visual_style_preset: str = "realistic_human",
         aspect_ratio: str = "16:9",
         num_scenes: int = 4,
         theme: Optional[ThemePreset] = None,
@@ -226,7 +227,7 @@ class ShowrunnerAgent:
         mock_mode: Optional[bool] = None,
         log_cb: Optional[LogCallback] = None,
     ) -> EpisodeScript:
-        """Menghasilkan EpisodeScript tervalidasi Pydantic v2 sesuai Tema terpilih."""
+        """Menghasilkan EpisodeScript tervalidasi Pydantic v2 sesuai Tema & Style terpilih."""
         if not actors:
             raise ValueError("Pilih minimal 1 aktor dari Talent Bank sebelum menjalankan Showrunner.")
         if not idea.strip():
@@ -286,6 +287,7 @@ class ShowrunnerAgent:
                 director_instruction=eff_director_instr,
             )
 
+        script.visual_style_preset = visual_style_preset or "realistic_human"
         self.storage.save_episode_script(script)
         self.storage.upsert_project_record(script, mock_mode=use_mock)
         log(f"[Showrunner] Naskah selesai & tersimpan di projects/{script.project_slug}/script.json.")

@@ -193,6 +193,30 @@ class ThemePreset(BaseModel):
         return normalized
 
 
+VISUAL_STYLE_PRESETS: dict[str, dict[str, str]] = {
+    "realistic_human": {
+        "label": "Realistis Manusia",
+        "prompt": "Photorealistic 35mm live-action film photography, natural human skin texture, cinematic lighting, shallow depth of field, 4K realistic",
+        "likeness_rule": "Exact facial likeness to reference portrait(s) of {names}. Photorealistic live-action film still, sharp focus, no text, no watermark.",
+    },
+    "2d_realistic": {
+        "label": "2D Realistis",
+        "prompt": "High-detail semi-realistic 2D cinematic animation, modern anime cinema aesthetic, expressive natural faces, painterly backgrounds, dramatic lighting, crisp linework, 4K 2D illustration",
+        "likeness_rule": "Keep recognizable facial features, hair, and outfit of {names} rendered in semi-realistic 2D cinematic illustration style. Crisp 2D animation keyframe, no 3D render, no text, no watermark.",
+    },
+    "2d_lego": {
+        "label": "2D Lego",
+        "prompt": "Playful 2D stylized LEGO brick animation style, glossy modular brick characters and brick-built environments, bold vibrant colors, clean cel-shaded 2D brick cinema aesthetic",
+        "likeness_rule": "Adapt each reference actor ({names}) into a charming 2D stylized LEGO brick minifigure keeping their signature hair, expression, and outfit colors. Clean 2D LEGO animation still, no text, no watermark.",
+    },
+    "2d_roblox": {
+        "label": "2D Roblox",
+        "prompt": "Vibrant 2D stylized Roblox blocky avatar animation style, charming blocky avatars with expressive faces, colorful stylized game-world environment, clean bold outlines, modern 2D gaming animation",
+        "likeness_rule": "Adapt each reference actor ({names}) into a vibrant 2D stylized Roblox blocky avatar keeping their signature hair, facial expression, and outfit style. Clean 2D Roblox animation still, no text, no watermark.",
+    },
+}
+
+
 class EpisodeScript(BaseModel):
     """Skema utama satu episode yang mengalir dari Showrunner -> Director -> Producer -> FFmpeg."""
 
@@ -202,6 +226,7 @@ class EpisodeScript(BaseModel):
     episode_title: str = Field(..., min_length=1, max_length=180)
     theme_id: str = Field(default="drama_ai", max_length=64)
     theme_name: str = Field(default="Drama AI", max_length=120)
+    visual_style_preset: str = Field(default="realistic_human", max_length=64)
     director_instruction: str = Field(default="", max_length=1500)
     genre: str = Field(default="Drama Thriller", max_length=100)
     visual_style: str = Field(

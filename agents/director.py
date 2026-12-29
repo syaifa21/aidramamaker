@@ -7,7 +7,7 @@ import re
 from typing import Callable, Optional
 
 from core.config import AppConfig
-from core.schemas import ActorProfile, DirectorBatchOutput, EpisodeScript, Scene
+from core.schemas import VISUAL_STYLE_PRESETS, ActorProfile, DirectorBatchOutput, EpisodeScript, Scene
 from core.storage import StudioStorage
 
 LogCallback = Callable[[str], None]
@@ -96,14 +96,15 @@ class DirectorAgent:
         script: EpisodeScript,
         actor_map: dict[str, ActorProfile],
     ) -> None:
-        """Kompilasi prompt padat, bebas basa-basi, identity-locked, dan sadar mode audio (0 token LLM)."""
+        """Kompilasi prompt padat, bebas basa-basi, identity-locked, sadar style & mode audio (0 token LLM)."""
         actor_block = self._build_actor_injection_block(scene, actor_map)
         cast_names = [actor_map[aid].name for aid in scene.cast_actor_ids if aid in actor_map]
-        ref_note = (
-            f"Exact facial likeness to reference portrait(s) of {', '.join(cast_names)}."
-            if cast_names
-            else "Consistent cinematic character likeness."
-        )
+        names_str = ", ".join(cast_names) if cast_names else "main character"
+
+        preset_info = VISUAL_STYLE_PRESETS.get(script.visual_style_preset, VISUAL_STYLE_PRESETS["realistic_human"])
+        ref_note = preset_info["likeness_rule"].format(names=names_str)
+        style_label = preset_info["label"]
+
         theme_direction = (
             f"Theme ({script.theme_name}): {script.director_instruction.strip()}. "
             if script.director_instruction and script.director_instruction.strip()
@@ -111,7 +112,7 @@ class DirectorAgent:
         )
         spoken = scene.spoken_text().strip()
 
-        # Image Prompt padat & efektif untuk Nano Banana (hemat input token gambar)
+        # Image Prompt padat & efektif sesuai style (Realistis Manusia / 2D Realistis / 2D Lego / 2D Roblox)
         scene.image_prompt = (
             f"{script.visual_style}. {script.aspect_ratio}. "
             f"{theme_direction}"
@@ -119,10 +120,10 @@ class DirectorAgent:
             f"Shot: {scene.camera_direction}. Mood: {scene.mood}. "
             f"Cast lock: {actor_block}. "
             f"Action: {scene.action_description}. "
-            f"{ref_note} Photorealistic still, sharp focus, no text, no watermark."
+            f"{ref_note}"
         )
 
-        # Video Prompt: bedakan mode lip-sync native vs voiceover TTS
+        # Video Prompt: bedakan mode lip-sync native vs voiceover TTS + pertahankan style
         if scene.audio_mode == "native_video_audio" and spoken:
             audio_cue = (
                 f'Natural synchronized lip-sync speaking in clear Indonesian: "{spoken}". '
@@ -135,11 +136,11 @@ class DirectorAgent:
             )
 
         scene.video_prompt = (
-            f"Use the first image as the starting frame. Single continuous unbroken shot, no scene cuts. "
-            f"{scene.duration_seconds}s. {theme_direction}"
+            f"Use the first image as the starting frame. Keep exact {style_label} visual style throughout. "
+            f"Single continuous unbroken shot, no scene cuts. {scene.duration_seconds}s. {theme_direction}"
             f"Camera: {scene.camera_direction}. "
             f"Cast lock: {actor_block}. "
-            f"Motion: {scene.action_description}. Natural breathing & micro-expressions ({scene.mood}). "
+            f"Motion: {scene.action_description}. Natural expressive animation matching mood '{scene.mood}'. "
             f"{audio_cue}"
         )
 
