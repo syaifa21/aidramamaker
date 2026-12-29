@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+env/
+
+# Environment & Local Secrets
+.env
+
+# Runtime SQLite & Generated Media Outputs
+database.db
+database.db-wal
+database.db-shm
+projects/*
+!projects/.gitkeep
+talent_bank/*
+!talent_bank/.gitkeep
+
+# Testing & IDE
+.pytest_cache/
+.vscode/
+.idea/
+*.log

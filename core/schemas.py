@@ -1,0 +1,305 @@
+"""Skema data Pydantic v2 ketat untuk komunikasi antar agent dan penyimpanan lokal."""
+
+from __future__ import annotations
+
+import re
+from datetime import datetime, timezone
+from typing import Literal, Optional
+
+from pydantic import BaseModel, Field, field_validator
+
+
+def utc_now_iso() -> str:
+    """Mengembalikan timestamp ISO-8601 UTC saat ini."""
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def slugify_id(text: str, fallback: str = "item") -> str:
+    """Mengubah teks bebas menjadi identifier/slug aman untuk nama folder & ID."""
+    cleaned = re.sub(r"[^a-zA-Z0-9]+", "_", text.strip().lower()).strip("_")
+    return cleaned[:48] if cleaned else fallback
+
+
+class ActorProfile(BaseModel):
+    """Profil permanen aktor di Talent Bank (dipakai ulang lintas serial/episode)."""
+
+    actor_id: str = Field(..., min_length=2, max_length=64, description="ID unik permanen aktor")
+    name: str = Field(..., min_length=1, max_length=120, description="Nama panggung/karakter aktor")
+    role_archetype: str = Field(
+        default="Protagonis",
+        max_length=120,
+        description="Peran/arketipe khas (mis. Detektif Noir, Ilmuwan, Antagonis)",
+    )
+    age_gender: str = Field(
+        default="Dewasa",
+        max_length=80,
+        description="Deskripsi singkat usia dan gender",
+    )
+    visual_anchor: str = Field(
+        ...,
+        min_length=10,
+        max_length=2000,
+        description="Deskripsi visual wajah & ciri fisik permanen yang diinjeksi ke semua prompt",
+    )
+    default_outfit: str = Field(
+        ...,
+        min_length=3,
+        max_length=1000,
+        description="Busana/outfit standar aktor bila tidak dioverride di episode",
+    )
+    voice_id: str = Field(
+        default="Fola",
+        min_length=1,
+        max_length=120,
+        description="Gemini preset voice (mis. Fola/Puck/Kore/Charon/Fenrir/Aoede) atau ElevenLabs Voice ID",
+    )
+    voice_style: str = Field(
+        default="Natural, ekspresif, intonasi sinematik jelas",
+        max_length=400,
+        description="Gaya vokal & arahan intonasi untuk TTS",
+    )
+    front_image: str = Field(
+        default="front.png",
+        description="Nama file foto referensi wajah utama di folder talent_bank/{actor_id}/",
+    )
+    full_body_image: Optional[str] = Field(
+        default=None,
+        description="Nama file opsional referensi tubuh/outfit (full_body.png)",
+    )
+    notes: str = Field(default="", max_length=1500, description="Catatan tambahan karakter")
+    created_at: str = Field(default_factory=utc_now_iso)
+    updated_at: str = Field(default_factory=utc_now_iso)
+
+    @field_validator("actor_id")
+    @classmethod
+    def validate_actor_id(cls, value: str) -> str:
+        normalized = slugify_id(value, fallback="")
+        if len(normalized) < 2:
+            raise ValueError("actor_id minimal 2 karakter alfanumerik.")
+        return normalized
+
+
+class DialogueLine(BaseModel):
+    """Satu baris dialog milik seorang aktor dalam sebuah scene."""
+
+    actor_id: str = Field(..., min_length=1, description="ID aktor dari Talent Bank (atau narrator)")
+    actor_name: str = Field(..., min_length=1, max_length=120)
+    text: str = Field(..., min_length=1, max_length=600)
+    emotion: str = Field(default="natural", max_length=80)
+
+
+class Scene(BaseModel):
+    """Representasi satu adegan (scene) lengkap dari naskah hingga aset produksi."""
+
+    scene_number: int = Field(..., ge=1, le=50)
+    title: str = Field(..., min_length=1, max_length=160)
+    location: str = Field(..., min_length=1, max_length=200)
+    time_of_day: str = Field(default="Malam hari", max_length=80)
+    duration_seconds: int = Field(default=6, ge=3, le=15)
+    cast_actor_ids: list[str] = Field(
+        default_factory=list,
+        description="Daftar actor_id dari Talent Bank yang tampil di scene ini",
+    )
+    action_description: str = Field(..., min_length=5, max_length=2000)
+    camera_direction: str = Field(..., min_length=3, max_length=600)
+    mood: str = Field(default="Sinematik dramatis", max_length=120)
+    dialogue: list[DialogueLine] = Field(default_factory=list)
+    outfit_override: Optional[str] = Field(
+        default=None,
+        max_length=500,
+        description="Override outfit khusus scene (kosongkan untuk memakai default_outfit aktor)",
+    )
+
+    # Mode audio per scene: tts_voiceover (konsisten Voice ID) vs native_video_audio (lip-sync langsung Omni)
+    audio_mode: Literal["tts_voiceover", "native_video_audio"] = "tts_voiceover"
+
+    # Diisi oleh Agent 2 (Director)
+    image_prompt: Optional[str] = Field(default=None, max_length=4000)
+    video_prompt: Optional[str] = Field(default=None, max_length=4000)
+    tts_script: Optional[str] = Field(default=None, max_length=2000)
+    reference_images: list[str] = Field(default_factory=list)
+
+    # Diisi oleh Agent 3 (Producer)
+    frame_path: Optional[str] = None
+    clip_path: Optional[str] = None
+    audio_path: Optional[str] = None
+
+    # Human-in-the-loop approval per scene
+    approved: bool = False
+
+    def subtitle_text(self) -> str:
+        """Menyusun teks subtitle yang rapi untuk FFmpeg SRT."""
+        if self.dialogue:
+            lines = [f"{line.actor_name}: {line.text.strip()}" for line in self.dialogue if line.text.strip()]
+            return "\n".join(lines)
+        if self.tts_script and self.tts_script.strip():
+            return self.tts_script.strip()
+        return ""
+
+    def spoken_text(self) -> str:
+        """Teks murni yang diucapkan TTS."""
+        if self.dialogue:
+            return " ".join(line.text.strip() for line in self.dialogue if line.text.strip())
+        if self.tts_script and self.tts_script.strip():
+            return self.tts_script.strip()
+        return ""
+
+    def primary_speaker_id(self) -> Optional[str]:
+        """Mengembalikan actor_id pembicara utama pada scene."""
+        if self.dialogue:
+            return self.dialogue[0].actor_id
+        if self.cast_actor_ids:
+            return self.cast_actor_ids[0]
+        return None
+
+
+EpisodeStatus = Literal[
+    "draft",
+    "script_ready",
+    "prompts_ready",
+    "assets_ready",
+    "rendered",
+    "failed",
+]
+
+
+class ThemePreset(BaseModel):
+    """Preset tema produksi yang tersimpan permanen di SQLite (mis. Presenter AI, Drama AI, Info Fakta Unik AI)."""
+
+    theme_id: str = Field(..., min_length=2, max_length=64)
+    name: str = Field(..., min_length=2, max_length=120)
+    description: str = Field(default="", max_length=400)
+    default_series_title: str = Field(default="Serial AI Studio", max_length=160)
+    genre: str = Field(default="Drama Thriller", max_length=100)
+    visual_style: str = Field(
+        default="Cinematic 35mm film photography, dramatic moody lighting, natural skin textures, 4K realistic",
+        max_length=500,
+    )
+    aspect_ratio: Literal["16:9", "9:16"] = "16:9"
+    default_num_scenes: int = Field(default=3, ge=2, le=10)
+    default_idea: str = Field(default="", max_length=1500)
+    showrunner_instruction: str = Field(default="", max_length=1500)
+    director_instruction: str = Field(default="", max_length=1500)
+    is_builtin: bool = False
+    created_at: str = Field(default_factory=utc_now_iso)
+    updated_at: str = Field(default_factory=utc_now_iso)
+
+    @field_validator("theme_id")
+    @classmethod
+    def validate_theme_id(cls, value: str) -> str:
+        normalized = slugify_id(value, fallback="")
+        if len(normalized) < 2:
+            raise ValueError("theme_id minimal 2 karakter alfanumerik.")
+        return normalized
+
+
+class EpisodeScript(BaseModel):
+    """Skema utama satu episode yang mengalir dari Showrunner -> Director -> Producer -> FFmpeg."""
+
+    project_slug: str = Field(..., min_length=2, max_length=100)
+    series_title: str = Field(..., min_length=1, max_length=160)
+    episode_number: int = Field(default=1, ge=1, le=999)
+    episode_title: str = Field(..., min_length=1, max_length=180)
+    theme_id: str = Field(default="drama_ai", max_length=64)
+    theme_name: str = Field(default="Drama AI", max_length=120)
+    director_instruction: str = Field(default="", max_length=1500)
+    genre: str = Field(default="Drama Thriller", max_length=100)
+    visual_style: str = Field(
+        default="Cinematic 35mm film photography, dramatic moody lighting, natural skin textures, 4K realistic",
+        max_length=500,
+    )
+    aspect_ratio: Literal["16:9", "9:16"] = "16:9"
+    synopsis: str = Field(..., min_length=5, max_length=2000)
+    selected_actor_ids: list[str] = Field(default_factory=list)
+    scenes: list[Scene] = Field(..., min_length=1)
+    status: EpisodeStatus = "script_ready"
+    created_at: str = Field(default_factory=utc_now_iso)
+    updated_at: str = Field(default_factory=utc_now_iso)
+
+    @field_validator("project_slug")
+    @classmethod
+    def validate_project_slug(cls, value: str) -> str:
+        return slugify_id(value, fallback="episode_project")
+
+    @property
+    def total_estimated_duration(self) -> int:
+        return sum(scene.duration_seconds for scene in self.scenes)
+
+
+class ShowrunnerDraft(BaseModel):
+    """Skema terstruktur yang diminta langsung dari LLM untuk Agent 1 (Showrunner)."""
+
+    episode_title: str = Field(..., min_length=1, max_length=180)
+    synopsis: str = Field(..., min_length=5, max_length=2000)
+    scenes: list[Scene] = Field(..., min_length=1)
+
+
+class DirectorScenePrompts(BaseModel):
+    """Skema terstruktur output Agent 2 (Director) per scene."""
+
+    scene_number: int = Field(..., ge=1)
+    image_prompt: str = Field(..., min_length=10, max_length=4000)
+    video_prompt: str = Field(..., min_length=10, max_length=4000)
+    tts_script: str = Field(default="", max_length=2000)
+
+
+class DirectorBatchOutput(BaseModel):
+    """Batch output Director untuk seluruh scene."""
+
+    scenes: list[DirectorScenePrompts] = Field(..., min_length=1)
+
+
+class ProjectRecord(BaseModel):
+    """Baris metadata proyek yang disimpan di SQLite `database.db`."""
+
+    id: Optional[int] = None
+    project_slug: str
+    series_title: str
+    episode_number: int = 1
+    episode_title: str
+    genre: str = "Drama"
+    aspect_ratio: str = "16:9"
+    scene_count: int = 0
+    status: str = "draft"
+    final_video_path: Optional[str] = None
+    duration_seconds: float = 0.0
+    mock_mode: bool = True
+    created_at: str = Field(default_factory=utc_now_iso)
+    updated_at: str = Field(default_factory=utc_now_iso)
+
+
+class SocialMediaPack(BaseModel):
+    """Paket metadata & aset upload siap pakai untuk YouTube, TikTok, Instagram Reels, dan Facebook."""
+
+    hook_3s: str = Field(..., min_length=5, max_length=240)
+    youtube_title: str = Field(..., min_length=5, max_length=100)
+    youtube_description: str = Field(..., min_length=10, max_length=2500)
+    youtube_tags: list[str] = Field(default_factory=list)
+    tiktok_caption: str = Field(..., min_length=5, max_length=400)
+    instagram_caption: str = Field(..., min_length=5, max_length=600)
+    facebook_caption: str = Field(..., min_length=5, max_length=600)
+    hashtags: list[str] = Field(default_factory=list)
+    pinned_comment: str = Field(..., min_length=5, max_length=300)
+    ai_disclosure_reminder: str = Field(
+        default=(
+            "WAJIB centang label 'AI-generated / Altered content' saat upload ke TikTok, Instagram Reels, "
+            "Facebook, dan YouTube Studio agar akun aman dari pembatasan jangkauan."
+        )
+    )
+    thumbnail_16x9_path: Optional[str] = None
+    cover_9x16_path: Optional[str] = None
+
+
+class RenderOutputSummary(BaseModel):
+    """Ringkasan hasil render FFmpeg termasuk file Dual-Format Export & subtitle."""
+
+    primary_video_path: str
+    duration_seconds: float
+    aspect_ratio: str
+    secondary_video_path: Optional[str] = None
+    secondary_aspect_ratio: Optional[str] = None
+    ass_subtitle_path: Optional[str] = None
+    srt_subtitle_path: Optional[str] = None
+    bgm_used: Optional[str] = None
+    loudness_normalized: bool = True
+

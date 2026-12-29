@@ -1,0 +1,6 @@
+customtkinter>=5.2.2
+pillow>=10.4.0
+pydantic>=2.9.0
+python-dotenv>=1.0.1
+requests>=2.32.0
+google-genai>=3.8.0
