@@ -334,7 +334,7 @@ class ProducerAgent:
 
         client = genai.Client(
             api_key=self.config.gemini_api_key,
-            http_options={"timeout": 300_000},
+            http_options={"api_version": "v1beta", "timeout": 300_000},
         )
 
         input_parts: list[dict] = []
@@ -506,7 +506,7 @@ class ProducerAgent:
             mp3_path = out_path.with_suffix(".mp3")
             return self._live_elevenlabs_tts(text=text, voice_id=actor.voice_id.strip(), out_path=mp3_path)
 
-        return self._live_gemini_tts(text=text, actor=actor, out_path=out_path)
+        return self._live_gemini_tts(scene=scene, text=text, actor=actor, actor_map=actor_map, out_path=out_path)
 
     def _mock_generate_tts_wav(
         self,
@@ -551,40 +551,79 @@ class ProducerAgent:
             wf.writeframes(bytes(frames))
         return out_path
 
-    def _live_gemini_tts(self, text: str, actor: Optional[ActorProfile], out_path: Path) -> Path:
-        """Memanggil Gemini 3.8 TTS (gemini-3.8-flash-tts) melalui Interactions API."""
+    def _live_gemini_tts(
+        self,
+        scene: Scene,
+        text: str,
+        actor: Optional[ActorProfile],
+        actor_map: dict[str, ActorProfile],
+        out_path: Path,
+    ) -> Path:
+        """Memanggil Gemini 3.8 TTS (v1beta) dengan dukungan single-speaker & multi-speaker dialogue."""
         if not self.config.gemini_api_key:
             raise RuntimeError("GEMINI_API_KEY belum diisi di .env.")
 
         from google import genai
 
-        client = genai.Client(api_key=self.config.gemini_api_key)
-        voice_name = actor.voice_id.strip() if (actor and actor.voice_id.strip()) else "Fola"
-        style_hint = actor.voice_style.strip() if (actor and actor.voice_style.strip()) else "Natural cinematic delivery"
-        speaker_label = actor.name if actor else "Narrator"
+        client = genai.Client(
+            api_key=self.config.gemini_api_key,
+            http_options={"api_version": "v1beta", "timeout": 180_000},
+        )
 
-        interaction = client.interactions.create(
-            model=self.config.gemini_tts_model,
-            input=[
+        # Cek apakah scene punya dialog multi-speaker (>=2 aktor berbeda)
+        valid_lines = [ln for ln in scene.dialogue if ln.text.strip()]
+        unique_speaker_ids = list(dict.fromkeys(ln.actor_id for ln in valid_lines))
+
+        if len(unique_speaker_ids) >= 2:
+            speakers_cfg: list[dict] = []
+            speaker_name_by_id: dict[str, str] = {}
+            for aid in unique_speaker_ids:
+                a_obj = actor_map.get(aid)
+                s_name = a_obj.name if a_obj else aid
+                v_name = a_obj.voice_id.strip() if (a_obj and a_obj.voice_id.strip()) else "Fola"
+                speaker_name_by_id[aid] = s_name
+                speakers_cfg.append({"speaker": s_name, "voice": v_name})
+
+            content_turns = []
+            for ln in valid_lines:
+                a_obj = actor_map.get(ln.actor_id)
+                style = ln.emotion.strip() or (a_obj.voice_style if a_obj else "natural Indonesian delivery")
+                content_turns.append(
+                    {
+                        "type": "text",
+                        "text": ln.text.strip(),
+                        "annotations": [
+                            {
+                                "type": "speech_metadata",
+                                "speaker": speaker_name_by_id[ln.actor_id],
+                                "style": f"Bahasa Indonesia alami, {style}",
+                            }
+                        ],
+                    }
+                )
+            speech_config: object = {"speakers": speakers_cfg}
+        else:
+            voice_name = actor.voice_id.strip() if (actor and actor.voice_id.strip()) else "Fola"
+            style_hint = actor.voice_style.strip() if (actor and actor.voice_style.strip()) else "Natural Indonesian delivery"
+            content_turns = [
                 {
                     "type": "text",
                     "text": text,
                     "annotations": [
                         {
                             "type": "speech_metadata",
-                            "speaker": speaker_label,
-                            "style": style_hint,
+                            "style": f"Bahasa Indonesia alami, {style_hint}",
                         }
                     ],
                 }
-            ],
-            response_modalities=["audio"],
-            generation_config={
-                "speech_config": {
-                    "voice": voice_name,
-                }
-            },
-            response_format={"type": "audio", "mime_type": "audio/wav"},
+            ]
+            speech_config = [{"voice": voice_name}]
+
+        interaction = client.interactions.create(
+            model=self.config.gemini_tts_model,
+            input=[{"type": "user_input", "content": content_turns}],
+            response_format={"type": "audio"},
+            generation_config={"speech_config": speech_config},
         )
         if not interaction.output_audio or not interaction.output_audio.data:
             raise RuntimeError(f"Model TTS {self.config.gemini_tts_model} tidak mengembalikan audio.")
