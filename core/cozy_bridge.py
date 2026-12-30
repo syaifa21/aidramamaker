@@ -17,6 +17,60 @@ from core.schemas import ActorProfile, EpisodeScript, Scene, slugify_id
 
 LogCallback = Callable[[str], None]
 
+CAMERA_PRESETS: tuple[str, ...] = (
+    "auto",
+    "dolly_in",
+    "dolly_out",
+    "orbit",
+    "truck",
+    "crane",
+    "dutch",
+    "vertigo",
+    "crash_zoom",
+    "handheld",
+)
+
+
+def map_actors_summary(
+    script: EpisodeScript,
+    actor_map: dict[str, ActorProfile],
+    talent_bank_dir: Optional[Path] = None,
+) -> list[dict]:
+    """Ringkasan pemetaan aktor Tahap 0 (Talent Bank AI Cutout vs Auto 3D Prosedural)."""
+    actor_ids: list[str] = []
+    for aid in script.selected_actor_ids:
+        if aid not in actor_ids:
+            actor_ids.append(aid)
+    for sc in script.scenes:
+        for aid in sc.cast_actor_ids:
+            if aid not in actor_ids:
+                actor_ids.append(aid)
+    result: list[dict] = []
+    for aid in actor_ids:
+        actor = actor_map.get(aid)
+        has_img = False
+        if talent_bank_dir:
+            folder = talent_bank_dir / slugify_id(aid, fallback="actor")
+            has_img = (folder / "full_body.png").exists() or (folder / "front.png").exists()
+        is_mascot = bool(actor and any(k in actor.role_archetype.lower() for k in ("maskot", "hewan", "kucing", "chibi")))
+        if has_img and not is_mascot:
+            mode = "ai_cutout"
+            label = "Talent Bank -> AI Cutout 2.5D"
+        elif is_mascot:
+            mode = "mascot_3d"
+            label = "3D Maskot Three.js"
+        else:
+            mode = "cozy_3d"
+            label = "Kurang/Tanpa Foto -> Auto 3D Three.js"
+        result.append({
+            "actor_id": aid,
+            "name": actor.name if actor else aid,
+            "mode": mode,
+            "label": label,
+            "has_image": has_img,
+        })
+    return result
+
 
 def _win_kwargs() -> dict:
     kwargs: dict = {
@@ -80,28 +134,86 @@ def _pick_cozy_gerak(scene: Scene) -> str:
 
 
 def _customize_cozy_character(template: dict, actor: ActorProfile, idx: int) -> dict:
-    """Menyesuaikan warna pakaian & identitas karakter prosedural dari profil ActorProfile."""
+    """Menyesuaikan warna pakaian & siluet karakter prosedural agar tidak semua mirip Pak Darmo."""
     char = copy.deepcopy(template)
     char["nama"] = actor.name
     char["tentang"] = actor.role_archetype
     char["suara"] = f"{actor.voice_id} - {actor.voice_style}"
 
-    desc = f"{actor.role_archetype} {actor.default_outfit} {actor.visual_anchor}".lower()
+    desc = f"{actor.name} {actor.role_archetype} {actor.default_outfit} {actor.visual_anchor}".lower()
     warna = char.setdefault("warna", {})
+    palette = ["#2B6CB0", "#4A6741", "#9B2C2C", "#6B46C1", "#B7791F", "#2C7A7B"]
+    accents = ["#F6AD55", "#E2E8F0", "#FBD38D", "#90CDF4", "#FEB2B2", "#C6F6D5"]
+    skins = ["#d9a074", "#c98a5b", "#e3b48c", "#a96e46", "#cfa07e"]
+    hairs = ["#1f1a18", "#3d2b1f", "#24242c", "#523a28", "#2d1f18"]
+
+    # Maskot (Labu) cukup ubah warna cairan/kelopak
+    if "cairan" in warna:
+        warna["cairan"] = palette[idx % len(palette)]
+        warna["kelopak"] = accents[idx % len(accents)]
+        return char
+
+    # Tentukan warna kemeja dari deskripsi aktor
     if any(k in desc for k in ("peh", "hutan", "rimbawan", "polhut", "hijau")):
-        warna["baju"] = "#4A6741"
-        warna["kerah"] = "#D4A359"
-        warna["celana"] = "#3D473A"
-        warna["topi"] = "#C29B61"
+        shirt, accent, pants = "#4A6741", "#D4A359", "#3D473A"
     elif any(k in desc for k in ("pemburu", "cokelat", "loreng")):
-        warna["baju"] = "#7A5638"
-        warna["kerah"] = "#5C3D24"
-        warna["celana"] = "#4B3B2B"
-        warna["topi"] = "#6E563F"
-    elif idx % 2 == 1:
-        warna["baju"] = "#2B6CB0"
-        warna["kerah"] = "#F6AD55"
-        warna["celana"] = "#2D3748"
+        shirt, accent, pants = "#7A5638", "#C29B61", "#4B3B2B"
+    else:
+        shirt = palette[idx % len(palette)]
+        accent = accents[idx % len(accents)]
+        pants = ["#2D3748", "#1E293B", "#3F3F46", "#374151"][idx % 4]
+
+    warna["kemeja"] = shirt
+    warna["motif"] = accent
+    warna["celana"] = pants
+
+    # Simpan atribut khas Pak Darmo hanya jika nama/peran memang Darmo
+    if "darmo" in desc:
+        return char
+
+    warna["kulit"] = skins[idx % len(skins)]
+    warna["alis"] = hairs[idx % len(hairs)]
+    char["skala"] = [0.96, 0.92, 1.02, 0.95][idx % 4]
+
+    new_badan: list[dict] = []
+    for part in char.get("badan", []):
+        w = part.get("warna")
+        if w in ("handuk", "kumis", "kopiah"):
+            continue
+        p = copy.deepcopy(part)
+        if w == "kemeja":
+            p["bahan"] = "clay"
+            p.pop("motif", None)
+        new_badan.append(p)
+
+    hair_color = hairs[idx % len(hairs)]
+    style = idx % 3
+    if style == 0:
+        new_badan.append({
+            "di": "kepala", "bentuk": "bola", "warna": hair_color,
+            "ukuran": [0.43, 0.24, 0.40], "posisi": [0, 1.72, -0.04],
+        })
+    elif style == 1:
+        new_badan.append({
+            "di": "kepala", "bentuk": "bola", "warna": hair_color,
+            "ukuran": [0.45, 0.27, 0.42], "posisi": [0, 1.71, -0.05],
+        })
+        for sx in (-0.36, 0.36):
+            new_badan.append({
+                "di": "kepala", "bentuk": "kapsul", "warna": hair_color,
+                "ukuran": [0.11, 0.24], "posisi": [sx, 1.46, -0.08],
+            })
+    else:
+        new_badan.append({
+            "di": "kepala", "bentuk": "bola", "warna": accent,
+            "ukuran": [0.43, 0.21, 0.41], "posisi": [0, 1.76, -0.02],
+        })
+        new_badan.append({
+            "di": "kepala", "bentuk": "silinder", "warna": accent,
+            "ukuran": [0.22, 0.22, 0.04], "posisi": [0, 1.70, 0.34],
+            "putar": [12, 0, 0],
+        })
+    char["badan"] = new_badan
     return char
 
 

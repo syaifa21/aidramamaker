@@ -24,3 +24,12 @@ talent_bank/*
 .vscode/
 .idea/
 *.log
+
+# Large local media, archives & offline models
+aset-musik/
+backgrounds/
+models/
+Roblox Animation (1).zip
+Roblox Animation (1)/
+node_modules/
+remotion-studio/

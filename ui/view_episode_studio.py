@@ -638,8 +638,44 @@ class EpisodeStudioView(ctk.CTkFrame):
             button_color="#0284C7",
             button_hover_color="#0369A1",
         )
-        self.motion_mode_option.set("AI Video Omni")
+        self.motion_mode_option.set("0-Token Animasi Cozy (Three.js Prosedural)")
         self.motion_mode_option.pack(side="left")
+
+        self.cam_preset_option = ctk.CTkOptionMenu(
+            chk_row,
+            values=[
+                "Kamera: auto",
+                "Kamera: dolly_in",
+                "Kamera: dolly_out",
+                "Kamera: orbit",
+                "Kamera: truck",
+                "Kamera: crane",
+                "Kamera: dutch",
+                "Kamera: vertigo",
+                "Kamera: crash_zoom",
+                "Kamera: handheld",
+            ],
+            width=142,
+            height=26,
+            font=ctk.CTkFont(size=11),
+            fg_color="#312E81",
+            button_color="#4F46E5",
+            button_hover_color="#4338CA",
+        )
+        self.cam_preset_option.set("Kamera: auto")
+        self.cam_preset_option.pack(side="left", padx=(6, 0))
+
+        self.live_preview_3d_btn = ctk.CTkButton(
+            chk_row,
+            text="👁 Live Preview 3D",
+            width=128,
+            height=26,
+            font=ctk.CTkFont(size=11, weight="bold"),
+            fg_color="#7C3AED",
+            hover_color="#6D28D9",
+            command=self._on_open_threejs_preview,
+        )
+        self.live_preview_3d_btn.pack(side="left", padx=(6, 0))
 
         btn_bar = ctk.CTkFrame(hdr, fg_color="transparent")
         btn_bar.grid(row=0, column=1, sticky="e")
@@ -2151,6 +2187,70 @@ class EpisodeStudioView(ctk.CTkFrame):
         if "2.5D" in val:
             return "local_25d_motion"
         return "ai_video"
+
+    def _selected_cam_preset(self) -> str:
+        raw = self.cam_preset_option.get() if hasattr(self, "cam_preset_option") else "Kamera: auto"
+        return raw.split(":", 1)[-1].strip() or "auto"
+
+    def _on_open_threejs_preview(self) -> None:
+        """Membuka Live Preview Three.js (2.5D Cutout Rig + camera-movement-presets) langsung memuat episode aktif."""
+        import os
+        import socket
+        import subprocess
+        import sys
+        import webbrowser
+
+        port = 8765
+        cam = self._selected_cam_preset()
+        url = f"http://127.0.0.1:{port}/?cam={cam}"
+        script_path = self.config.base_dir / "web_studio.py"
+        if not script_path.exists():
+            self._append_log("ERROR: web_studio.py tidak ditemukan.")
+            return
+
+        # Jika ada episode aktif di Studio, ekspor langsung ke projects/_live_preview/_cozy_proj
+        if self.current_script and self.current_script.scenes:
+            try:
+                from core.cozy_bridge import CozyProceduralEngine, map_actors_summary
+
+                actor_map = self._actor_map()
+                preview_dir = self.config.projects_dir / "_live_preview"
+                CozyProceduralEngine(self.config).prepare_cozy_project(
+                    script=self.current_script,
+                    actor_map=actor_map,
+                    project_dir=preview_dir,
+                )
+                mapping = map_actors_summary(self.current_script, actor_map, self.config.talent_bank_dir)
+                total_sec = sum(s.duration_seconds for s in self.current_script.scenes)
+                self._append_log(
+                    f"[Preview 3D] {len(self.current_script.scenes)} scene (~{self._format_duration(total_sec)} / target 10:00), "
+                    f"kamera={cam} | Aktor: "
+                    + ", ".join(f"{m['name']} [{m['mode']}]" for m in mapping)
+                )
+                url = f"http://127.0.0.1:{port}/?project=_live_preview&cam={cam}"
+            except Exception as exc:
+                self._append_log(f"[Preview 3D] Gagal menyiapkan episode aktif: {exc}")
+
+        def _is_listening() -> bool:
+            try:
+                with socket.create_connection(("127.0.0.1", port), timeout=0.35):
+                    return True
+            except OSError:
+                return False
+
+        if not _is_listening():
+            env = dict(os.environ)
+            env["NO_BROWSER"] = "1"
+            env["STUDIO_PORT"] = str(port)
+            kwargs: dict = {"cwd": str(self.config.base_dir), "env": env}
+            if os.name == "nt":
+                kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+            subprocess.Popen([sys.executable, str(script_path)], **kwargs)
+            self._append_log("Menyalakan Live Preview Three.js di port 8765...")
+            self.after(1200, lambda: webbrowser.open(url))
+        else:
+            webbrowser.open(url)
+            self._append_log(f"Membuka Live Preview Three.js: {url}")
 
     def _on_generate_all_clips_audio(self) -> None:
         if not self.current_script:

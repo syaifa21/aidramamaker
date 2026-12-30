@@ -1,0 +1,2311 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Cartoon 2D in 3D World — Story Studio</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  :root {
+    --bg:#090d16; --side:#0f172a; --panel:#151f33; --card:#0d1525;
+    --line:#24324b; --txt:#e2e8f0; --muted:#94a3b8;
+    --acc:#f59e0b; --purple:#7c3aed; --ok:#10b981;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--txt); display:grid; grid-template-columns:220px 1fr; height:100vh; overflow:hidden; }
+  .side { background:var(--side); border-right:1px solid var(--line); padding:14px 12px; display:flex; flex-direction:column; gap:8px; }
+  .brand b { display:block; font-size:15px; color:#fff; }
+  .brand small { color:#fbbf24; font-size:11px; }
+  .step-nav { width:100%; text-align:left; background:transparent; color:#cbd5e1; border:1px solid transparent; border-radius:9px; padding:10px 11px; font-size:12px; font-weight:700; cursor:pointer; }
+  .step-nav small { display:block; font-weight:500; font-size:10px; opacity:.8; margin-top:1px; }
+  .step-nav:hover { background:#1e293b; }
+  .step-nav.active { background:var(--purple); color:#fff; border-color:#8b5cf6; }
+  .status { margin-top:auto; background:#1e293b; border-radius:10px; padding:10px; font-size:11px; display:flex; flex-direction:column; gap:7px; }
+  .pill { text-align:center; padding:5px; border-radius:6px; font-weight:700; font-size:10.5px; }
+  .pill.live { background:#065f46; color:#d1fae5; }
+  .pill.mock { background:#78350f; color:#fde68a; }
+  .main { display:flex; flex-direction:column; height:100vh; overflow:hidden; }
+  .stage { display:none; flex:1; overflow-y:auto; padding:18px; }
+  .stage.active { display:block; }
+  .stage-grid.active { display:grid; grid-template-columns:390px 1fr; gap:14px; overflow:hidden; padding:14px; }
+  .box { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px; display:flex; flex-direction:column; gap:10px; }
+  .scroll-col { overflow-y:auto; display:flex; flex-direction:column; gap:10px; }
+  h2 { margin:0 0 4px; font-size:19px; }
+  label { font-size:11px; color:#7dd3fc; font-weight:600; display:block; margin-bottom:3px; }
+  input, select, textarea { width:100%; background:#0b1220; color:var(--txt); border:1px solid var(--line); border-radius:7px; padding:7px 9px; font-size:12px; }
+  textarea { resize:vertical; line-height:1.45; }
+  .row { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .row3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px; }
+  button { background:var(--purple); color:#fff; border:0; border-radius:8px; padding:9px 13px; font-weight:700; font-size:12px; cursor:pointer; }
+  button.ok { background:var(--ok); color:#052e16; }
+  button.amber { background:var(--acc); color:#111827; }
+  button.sec { background:#334155; color:#e2e8f0; }
+  button:disabled { opacity:.45; cursor:wait; }
+  .preview-wrap { background:#04070d; border:1px solid var(--line); border-radius:12px; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:12px; gap:10px; }
+  #c2dCanvas { border-radius:10px; box-shadow:0 14px 40px rgba(0,0,0,.65); background:#111; max-height:66vh; max-width:100%; }
+  .shot-card { background:var(--card); border:1px solid var(--line); border-radius:9px; padding:9px; display:flex; flex-direction:column; gap:6px; font-size:11px; }
+  .shot-card.active { border-color:var(--acc); }
+  .char-card { background:var(--card); border:1px solid var(--line); border-radius:9px; padding:8px; display:grid; grid-template-columns:64px 1fr; gap:8px; align-items:center; }
+  .char-card img { width:64px; height:84px; object-fit:contain; background:#1e293b; border-radius:6px; }
+  .sb-img { width:100%; border-radius:10px; border:1px solid var(--line); background:#05080f; }
+  .log { background:#080d18; border-top:1px solid var(--line); padding:7px 16px; font-family:ui-monospace,Consolas,monospace; font-size:11px; color:#93c5fd; }
+  pre.clean-vo { background:#0b1220; border:1px solid var(--line); border-radius:8px; padding:11px; font-size:12.5px; line-height:1.55; white-space:pre-wrap; margin:0; }
+  video { width:100%; max-width:440px; border-radius:10px; border:1px solid var(--line); background:#000; }
+  .prog { height:8px; background:#1e293b; border-radius:99px; overflow:hidden; }
+  .prog > div { height:100%; background:var(--ok); width:0%; transition:width .12s; }
+  .modal-bg { position:fixed; inset:0; background:rgba(3,7,18,.78); backdrop-filter:blur(4px); display:none; align-items:center; justify-content:center; z-index:999; }
+  .modal-bg.open { display:flex; }
+  .modal-card { width:min(420px, 92vw); background:#111b2e; border:1px solid #334155; border-radius:14px; padding:22px; display:flex; flex-direction:column; align-items:center; text-align:center; gap:10px; box-shadow:0 24px 60px rgba(0,0,0,.6); }
+  .spinner { width:40px; height:40px; border:4px solid #334155; border-top-color:#f59e0b; border-radius:50%; animation:spin .8s linear infinite; }
+  .modal-icon { width:42px; height:42px; border-radius:50%; display:none; align-items:center; justify-content:center; font-size:22px; font-weight:900; }
+  .modal-icon.ok { display:flex; background:#065f46; color:#6ee7b7; }
+  .modal-icon.err { display:flex; background:#7f1d1d; color:#fca5a5; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+</style>
+</head>
+<body>
+
+<aside class="side">
+  <div class="brand">
+    <b>CARTOON 2D → 3D</b>
+    <small>SVG Kepala Bulat · Three.js</small>
+  </div>
+  <button class="step-nav active" data-s="1">1. Ide Konten<small>Konsep, rasio & tokoh SVG</small></button>
+  <button class="step-nav" data-s="2">2. Naskah Konten<small>Narasi bersih orang ketiga</small></button>
+  <button class="step-nav" data-s="3">3. Voice Over (TTS)<small>Arahan, audio & timeline.json</small></button>
+  <button class="step-nav" data-s="4">4. Storyboard 3D<small>SVG Billboard, Shot & VFX</small></button>
+  <button class="step-nav" data-s="5">5. Render MP4<small>Deterministik 30fps + FFmpeg</small></button>
+
+  <div class="status">
+    <label style="display:flex;align-items:center;gap:7px;margin:0;color:#e2e8f0;cursor:pointer;">
+      <input type="checkbox" id="liveToggle" style="width:15px;height:15px;accent-color:var(--ok);">
+      <span id="modeLbl">MOCK (0-Token)</span>
+    </label>
+    <div id="modePill" class="pill mock">MOCK_MODE AKTIF</div>
+    <small id="metaInfo" style="color:var(--muted);">Memuat...</small>
+  </div>
+</aside>
+
+<main class="main">
+  <!-- TAHAP 1: IDE KONTEN -->
+  <section id="stage-1" class="stage active">
+    <div style="max-width:960px;display:flex;flex-direction:column;gap:14px;">
+      <div>
+        <h2>Tahap 1 — Ide Konten & Tokoh Kartun 2D ("Kepala Bulat")</h2>
+        <small style="color:var(--muted);">Alur ketat 5 tahap dari skill <code>cartoon-2d-dunia-3d-video</code>. Tentukan 4 poin dasar, lalu lanjut ke Naskah.</small>
+      </div>
+      <div class="row" style="align-items:start;">
+        <div class="box">
+          <div class="row">
+            <div><label>Tema Konten</label>
+              <select id="theme" onchange="applyThemePreset()">
+                <option value="kehutanan">🌲 Kehutanan (Polhut, PEH, Penyuluh, Warga, Penjahat)</option>
+                <option value="random">🎲 Random (Karakter & Cerita Acak)</option>
+              </select>
+            </div>
+            <div><label>2. Rasio Video</label><select id="ratio" onchange="applyRatio()"><option value="9:16">9:16 Vertikal (Shorts/Reels)</option><option value="16:9">16:9 Landscape (YouTube)</option></select></div>
+          </div>
+          <div>
+            <label>1. Topik & Cerita Utama</label>
+            <div style="display:flex;gap:6px;align-items:stretch;">
+              <textarea id="topic" style="min-height:76px;flex:1;" placeholder="Tulis topik singkat (mis. patroli penangkapan pembalak liar) atau kosongkan lalu klik Generate AI..."></textarea>
+              <button class="amber" style="white-space:nowrap;padding:0 12px;" onclick="generateConcept()">✨ Generate AI</button>
+            </div>
+            <div id="conceptMeta" style="display:none;margin-top:6px;padding:7px 9px;background:#0b1220;border:1px solid var(--line);border-radius:7px;font-size:11px;color:#cbd5e1;line-height:1.45;"></div>
+          </div>
+          <div class="row">
+            <div><label>3. Target Durasi (Menit)</label><input id="duration" type="number" min="0.5" max="30" step="0.5" value="1"></div>
+            <div><label>4. Gaya Bahasa Narator</label><select id="tone"><option value="santai & lucu">Santai & Lucu</option><option value="dramatis & seru">Dramatis & Seru</option><option value="penasaran & cepat">Penasaran & Cepat</option></select></div>
+          </div>
+          <div>
+            <label>Dunia 3D Utama</label>
+            <div style="display:flex;gap:6px;">
+              <select id="worldPreset" style="flex:1;"><option value="hutan">Hutan Rimba (Pohon, Semak & Kayu)</option><option value="lapangan">Lapangan Kampung (Rumput & Roket)</option><option value="kota">Jalan Kota (Gedung & Neon)</option><option value="ruang_kontrol">Ruang Kontrol (Monitor GO/NO GO)</option><option value="luar_angkasa">Luar Angkasa (Planet & Bintang)</option></select>
+              <button class="amber" style="white-space:nowrap;padding:6px 10px;font-size:11px;" onclick="autoGenerateStoryWorlds()">✨ Auto Dunia</button>
+              <button class="sec" style="white-space:nowrap;padding:6px 10px;font-size:11px;" onclick="quickGenerateWorld()">+ Manual</button>
+            </div>
+          </div>
+          <button class="ok" onclick="goStage(2)">Konfirmasi & Lanjut ke Tahap 2 (Naskah) →</button>
+        </div>
+
+        <div class="box">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+            <b style="font-size:13px;">Tokoh Kartun 2D SVG (Reusable)</b>
+            <div style="display:flex;gap:4px;align-items:center;">
+              <select id="globalCharStyle" style="width:128px;padding:4px 6px;font-size:10.5px;" onchange="applyGlobalCharStyle(this.value)">
+                <option value="modern">Style: Modern ★</option>
+                <option value="roblox">Style: Roblox ★</option>
+              </select>
+              <button class="sec" style="padding:4px 7px;font-size:10.5px;" onclick="loadSavedChars()">Muat Bank</button>
+              <button class="ok" style="padding:4px 7px;font-size:10.5px;" onclick="saveCharsToBank()">💾 Simpan</button>
+              <button class="sec" style="padding:4px 7px;font-size:10.5px;" onclick="addChar()">+ Tokoh</button>
+            </div>
+          </div>
+          <div id="charList" style="display:flex;flex-direction:column;gap:8px;"></div>
+          <div style="border-top:1px solid var(--line);padding-top:8px;display:flex;flex-direction:column;gap:5px;">
+            <label style="margin:0;">✨ Tambah / Generate Aset & Gerakan Kustom (Simpan ke Database)</label>
+            <div style="display:grid;grid-template-columns:92px 1fr 1fr 90px;gap:5px;">
+              <select id="customCat">
+                <option value="hand">hand</option>
+                <option value="head">head</option>
+                <option value="extra">extra</option>
+                <option value="action">action</option>
+                <option value="world">world</option>
+                <option value="prop">prop</option>
+              </select>
+              <input id="customName" placeholder="Nama (mis. tameng_kayu)">
+              <input id="customDesc" placeholder="Deskripsi singkat">
+              <button class="amber" style="padding:6px 8px;font-size:11px;" onclick="generateCustomAsset()">+ Buat</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAHAP 2: NASKAH KONTEN -->
+  <section id="stage-2" class="stage">
+    <div class="box" style="max-width:860px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <div><h2>Tahap 2 — Naskah Konten (Multi-Suara / Narasi)</h2><small style="color:var(--muted);">Mode Multi-Suara otomatis memberi label <code>Narator:</code> dan <code>NamaTokoh:</code> supaya tiap karakter punya suara TTS berbeda.</small></div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <select id="scriptMode" style="width:205px;">
+            <option value="multi" selected>🎙 Multi-Suara (Narator + Karakter)</option>
+            <option value="narator">Narator Tunggal (Orang Ketiga)</option>
+          </select>
+          <button class="amber" onclick="generateScript()">Generate Naskah</button>
+        </div>
+      </div>
+      <textarea id="scriptBox" style="min-height:260px;font-size:13px;">Hari itu semua orang mengira roket kayu buatan Budi cuma lelucon paling gila di kampung.
+Raka yang sombong berdiri sambil menahan tawa, yakin menara kayu itu bakal ambruk dalam tiga detik.
+Benar saja, percobaan pertama langsung meledak jadi debu sampai topi Budi terbang tinggi.
+Bukannya menyerah, Budi malah tersenyum miring dan menekan satu tombol merah yang dia sembunyikan di belakang meja.
+Tiba-tiba langit bergetar, percikan cahaya memenuhi lapangan, dan roket kayu itu melesat ke atas awan!
+Raka terdiam melongo sampai mulutnya terbuka lebar.
+Sejak hari itu, nggak ada lagi yang berani menertawakan tukang bangunan paling nekat di desa.</textarea>
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button class="ok" onclick="syncVoText();goStage(3)">ACC Naskah & Lanjut ke Tahap 3 (Voice Over) →</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAHAP 3: VOICE OVER (TTS) -->
+  <section id="stage-3" class="stage">
+    <div class="box" style="max-width:880px;">
+      <h2>Tahap 3 — Naskah ke Voice Over & Timeline</h2>
+      <small style="color:var(--muted);">Arahan ekspresi dipisah dari teks bersih supaya tidak ikut terbaca mesin TTS. Tekan Copy sekali klik untuk Google AI Studio / ElevenLabs.</small>
+      <div class="shot-card">
+        <b>Arahan Nada & Ekspresi (di luar blok TTS):</b>
+        <div style="color:var(--muted);">Pembuka: penasaran & cepat · Konflik: menahan tawa · Percobaan gagal: kaget & lucu · Twist: jeda dramatis pelan sebelum klimaks · Penutup: santai & nendang.</div>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <label style="margin:0;">Teks Voice Over Bersih (siap Copy 1-klik):</label>
+        <button class="sec" style="padding:4px 9px;font-size:11px;" onclick="copyCleanVo()">Copy Teks VO</button>
+      </div>
+      <pre id="cleanVo" class="clean-vo"></pre>
+      <div class="row3">
+        <div><label>Engine VO</label><select id="voEngine">
+          <option value="edge">msedge-tts (Gratis · Auto Multi-Suara)</option>
+          <option value="gemini">Google AI Studio (Gemini 3.8 TTS)</option>
+          <option value="piper">Piper TTS (Offline CPU · Multi-Model)</option>
+          <option value="kokoro">Kokoro TTS 82M (Offline · Auto Voice)</option>
+        </select></div>
+        <div><label>Voice (Gemini)</label><select id="voVoice"><option value="Charon">Charon (Narator)</option><option value="Puck">Puck (Ceria)</option><option value="Fenrir">Fenrir (Dramatis)</option><option value="Leda">Leda (Lembut)</option></select></div>
+        <div style="display:flex;align-items:end;"><button class="amber" style="width:100%;" onclick="generateVo()">Generate VO & timeline.json</button></div>
+      </div>
+      <div id="voPlayerWrap" style="display:none;flex-direction:column;gap:6px;">
+        <audio id="voAudio" controls style="width:100%;"></audio>
+        <small id="tlInfo" style="color:var(--ok);font-size:11.5px;"></small>
+      </div>
+      <div style="display:flex;justify-content:flex-end;">
+        <button class="ok" onclick="buildShotsFromScript();goStage(4)">ACC Voice Over & Lanjut ke Tahap 4 (Storyboard 3D) →</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAHAP 4: STORYBOARD 3D (LIVE THREE.JS + SVG BILLBOARD + CAPTION) -->
+  <section id="stage-4" class="stage stage-grid">
+    <div class="scroll-col">
+      <div class="box">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+          <b>Shots, Aksi & Kamera</b>
+          <button class="amber" style="padding:5px 9px;font-size:10.5px;" onclick="generateStoryboardAi()">✨ Generate AI</button>
+        </div>
+        <div id="shotList" style="display:flex;flex-direction:column;gap:7px;"></div>
+      </div>
+      <div class="box">
+        <button class="amber" onclick="makeStoryboardGrid()">📸 Buat Storyboard Gabungan (storyboard.png)</button>
+        <button class="ok" onclick="goStage(5)">ACC Storyboard & Lanjut ke Render MP4 →</button>
+        <img id="sbPreview" class="sb-img" style="display:none;">
+      </div>
+    </div>
+
+    <div class="preview-wrap">
+      <canvas id="c2dCanvas" width="540" height="960"></canvas>
+      <div style="display:flex;gap:8px;align-items:center;width:100%;max-width:540px;">
+        <button class="sec" onclick="stepShot(-1)">Prev</button>
+        <button id="playBtn" class="amber" onclick="togglePlay()">Play</button>
+        <button class="sec" onclick="stepShot(1)">Next</button>
+        <input id="scrub" type="range" min="0" max="100" value="0" style="flex:1;" oninput="scrubTo(Number(this.value))">
+        <span id="timeLbl" style="font-size:11px;min-width:74px;text-align:right;">0.0 / 0.0s</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAHAP 5: RENDER MP4 DETERMINISTIK -->
+  <section id="stage-5" class="stage">
+    <div class="box" style="max-width:760px;">
+      <h2>Tahap 5 — Render Video Final (Deterministik 30fps MP4)</h2>
+      <small style="color:var(--muted);">Setiap frame dihitung deterministik <code>t = frame / 30</code> dari canvas Three.js + SVG karakter + auto-caption 1–2 kata, lalu di-encode FFmpeg (<code>libx264</code>, <code>yuv420p</code>, <code>crf 18</code>, <code>aac 192k</code>, <code>+faststart</code>).</small>
+      <div class="row">
+        <div><label>BGM Latar (aset-musik/ · Auto-Ducking)</label><select id="renderBgm"><option value="">-- Tanpa BGM --</option></select></div>
+        <div><label>Resolusi Render</label><select id="renderRes"><option value="540x960">540×960 (Cepat Preview)</option><option value="720x1280" selected>720×1280 (HD Cepat)</option><option value="1080x1920">1080×1920 (Full HD)</option></select></div>
+      </div>
+      <div><label>Judul File Output</label><input id="outTitle" value="cartoon_2d_3d_short"></div>
+      <div class="row">
+        <div><label>Bagi Part (Gaya TikTok)</label>
+          <select id="splitParts">
+            <option value="0">Full (1 Video Utuh)</option>
+            <option value="60">Per 1 Menit (60 detik)</option>
+            <option value="45">Per 45 detik</option>
+            <option value="90">Per 90 detik</option>
+          </select>
+        </div>
+        <div><label>Judul Overlay di Atas (Part)</label><input id="overlayTitle" placeholder="Contoh: Patroli Hutan Tengah Malam"></div>
+      </div>
+      <label style="display:flex;align-items:center;gap:7px;color:#e2e8f0;margin:0;cursor:pointer;">
+        <input type="checkbox" id="enableSfx" checked style="width:auto;"> Auto SFX Aksi (whoosh ganti shot, pop kaget, hit pukul, boom ledakan, jump, sparkle)
+      </label>
+      <label style="display:flex;align-items:center;gap:7px;color:#e2e8f0;margin:0;cursor:pointer;">
+        <input type="checkbox" id="partOverlay" checked style="width:auto;"> Tampilkan Overlay Judul + <code>PART X / Y</code> otomatis di tiap part
+      </label>
+      <div class="prog"><div id="renderBar"></div></div>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <button id="btnRenderMp4" class="ok" onclick="renderFinalMp4()">🎬 Render MP4 Sekarang</button>
+        <span id="renderMsg" style="font-size:12px;color:var(--muted);">Siap render.</span>
+      </div>
+      <div id="finalWrap" style="display:none;flex-direction:column;gap:8px;margin-top:8px;">
+        <video id="finalVideo" controls></video>
+        <a id="finalDl" href="#" download style="color:var(--acc);font-weight:700;">Download MP4 Full</a>
+        <div id="partsLinks" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
+      </div>
+    </div>
+  </section>
+
+  <footer class="log" id="logBar">Siap! Mulai dari Tahap 1 → klik sampai Tahap 4 untuk Live Preview Kartun 2D SVG di Dunia 3D.</footer>
+</main>
+
+<!-- GLOBAL LOADING / ERROR POPUP -->
+<div id="loadingModal" class="modal-bg">
+  <div class="modal-card">
+    <div id="modalSpin" class="spinner"></div>
+    <div id="modalIcon" class="modal-icon"></div>
+    <b id="modalTitle" style="font-size:15px;">Memproses...</b>
+    <div id="modalMsg" style="font-size:12px;color:#cbd5e1;white-space:pre-wrap;max-height:140px;overflow-y:auto;">Mohon tunggu...</div>
+    <div id="modalTimer" style="font-size:11px;color:#94a3b8;font-family:ui-monospace,Consolas,monospace;">00:00</div>
+    <button id="modalCloseBtn" class="sec" style="display:none;min-width:110px;" onclick="closeModal()">Tutup</button>
+  </div>
+</div>
+
+<script src="/mesin/three.min.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const log = (m) => { $('logBar').textContent = `[${new Date().toTimeString().slice(0,8)}] ${m}`; };
+
+// Global Loading Modal
+let modalTick = null, modalStart = 0;
+function showLoading(title, msg='Mohon tunggu, sedang diproses...') {
+  modalStart = Date.now();
+  clearInterval(modalTick);
+  $('modalTitle').textContent = title;
+  $('modalMsg').textContent = msg;
+  $('modalSpin').style.display = 'block';
+  $('modalIcon').className = 'modal-icon';
+  $('modalIcon').textContent = '';
+  $('modalCloseBtn').style.display = 'none';
+  $('loadingModal').classList.add('open');
+  const upd = () => {
+    const s = Math.floor((Date.now() - modalStart) / 1000);
+    $('modalTimer').textContent = `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
+  };
+  upd();
+  modalTick = setInterval(upd, 500);
+}
+function updateLoading(msg) { $('modalMsg').textContent = msg; }
+function finishLoading(ok, msg, autoCloseMs = 0) {
+  clearInterval(modalTick);
+  $('modalSpin').style.display = 'none';
+  $('modalIcon').className = 'modal-icon ' + (ok ? 'ok' : 'err');
+  $('modalIcon').textContent = ok ? '✓' : '✕';
+  $('modalTitle').textContent = ok ? 'Selesai!' : 'Gagal / Error';
+  $('modalMsg').textContent = msg;
+  $('modalCloseBtn').style.display = 'inline-block';
+  if (ok && autoCloseMs > 0) setTimeout(closeModal, autoCloseMs);
+}
+function closeModal() { clearInterval(modalTick); $('loadingModal').classList.remove('open'); }
+
+const EXPRESSIONS = ['netral','sombong','kaget','ngakak','marah','cemas','senang'];
+const MOUTHS = ['closed','small_open','mid_open','wide_open','round_o','smile_e'];
+const ACTIONS = [
+  'idle','walk','walk_slow','walk_back','run','sprint','sneak','tiptoe','limp','patrol',
+  'jump','double_jump','hop','crouch','hide','fall','trip','roll','backflip','dodge',
+  'punch','uppercut','kick','slam','push','pull','grab','throw','catch','hammer',
+  'saw','dig','climb','swim','shoot','block','parry','aim','arrest','salute',
+  'point','wave','clap','cheer','dance','shrug','nod','shake_head','facepalm','shock_recoil',
+  'faint','sit','sleep','snore'
+];
+const TRANSFORM_ITEMS = ['none','harimau','rusa','burung','elang','ular','monyet','gajah','anjing','kucing'];
+const HEAD_ITEMS = [
+  'none','topi','topi_terbalik','helm','helm_motor','helm_polisi','rambut','rambut_panjang','bob','ponytail',
+  'twintails','sanggul','double_bun','spiky','mohawk','afro','keriting','kribo','buzz','belah_tengah',
+  'side_part','jambul','emo','mullet','dreadlock','headset','beanie','kupluk_pom','fedora','koboi',
+  'bucket_hat','baret','kopiah','blangkon','udeng','hijab','caping','toga','koki','bajak_laut',
+  'viking','mahkota','tiara','bando','pita','bandana','telinga_kucing','telinga_kelinci','tanduk','halo'
+];
+const EXTRA_ITEMS = [
+  'none','badge','badge_bintang','rompi','rompi_proyek','jas','jaket','hoodie','baju_hutan','baju_polisi',
+  'baju_armor','baju_astronot','celemek','overall','kemeja_batik','kacamata','kacamata_bulat','kacamata_hitam','monokel','visor',
+  'masker','masker_ninja','kumis','jenggot','janggut','pipi_merah','plester','bekas_luka','tahi_lalat','tato',
+  'syal','dasi','dasi_kupu','kalung','liontin','anting','medali','peluit','lanyard','sabuk',
+  'sabuk_emas','tas_ransel','tas_selempang','jubah','sayap','sayap_gelap','armor_bahu','sarung_tangan','tali_kamera','topeng'
+];
+const HAND_ITEMS = [
+  'none','palu','gergaji','senter','ht','hp','kamera','pedang','perisai','tongkat',
+  'cangkul','skop','buku','map','payung','mic','megafon','kopi','botol','bola',
+  'bendera','borgol','teropong','tablet','obor','kunci','piala','gitar','pancing','kado'
+];
+const CAMS = ['wide','closeup','closeup_prop','crash_zoom','dolly_in','orbit','low_angle','dutch','whip_pan','top_down','handheld'];
+const WORLDS = ['hutan','lapangan','kota','ruang_kontrol','luar_angkasa'];
+const TIMES = ['siang','senja','malam'];
+const PROP_ITEMS = [
+  'none','harimau','rusa','burung','elang','ular','monyet','gajah','anjing','kucing',
+  'api_unggun','tenda','truk','motor','perahu','gergaji_mesin','pohon_tumbang','brankas',
+  'peti','drone','helikopter','komputer','bom','uang',
+  'pohon_pinus','pohon_blok','batu','bibit','papan_lindung','semak'
+];
+const WORLD_ZONES = [
+  [0, 0], [10, -4], [-10, -4], [0, -10], [12, -11], [-12, -11]
+];
+
+const state = {
+  ratio: '9:16',
+  chars: [
+    { id:'budi', name:'Budi', body:'#ef4444', acc:'topi', accColor:'#dc2626', x:-0.9 },
+    { id:'raka', name:'Raka', body:'#2563eb', acc:'helm', accColor:'#eab308', x:0.9 },
+  ],
+  shots: [],
+  timeline: null,
+  shotIdx: 0,
+  playing: false,
+  playT: 0,
+};
+
+function inferGender(c) {
+  if (c.gender === 'cewek' || c.gender === 'cowok') return c.gender;
+  const femAcc = ['hijab','sanggul','ponytail','twintails','double_bun','bob','rambut_panjang','tiara','pita','bando'];
+  const femNames = ['siti','sari','nina','nadia','rina','dina','ani','dewi','putri','ayu','maya','lala','wulan','ibu','bu ','penyuluh','cewek','gadis','wanita'];
+  const nm = (c.name || '').toLowerCase();
+  if (femAcc.includes(c.acc) || ['Leda','Aoede'].includes(c.voice) || femNames.some(k => nm.includes(k))) return 'cewek';
+  return 'cowok';
+}
+
+function shadeHex(hex, amt) {
+  const h = (hex || '#2e7d32').replace('#', '');
+  const n = parseInt(h.length === 3 ? h.split('').map(x=>x+x).join('') : h, 16);
+  const r = Math.max(0, Math.min(255, ((n >> 16) & 255) + amt));
+  const g = Math.max(0, Math.min(255, ((n >> 8) & 255) + amt));
+  const b = Math.max(0, Math.min(255, (n & 255) + amt));
+  return '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
+}
+
+function makeModernCharSvg(c, expr='netral', mouth='closed', gesture='idle', blink=false) {
+  const isFemale = inferGender(c) === 'cewek';
+  const skin = c.skin || '#f1c27d';
+  const skinDk = shadeHex(skin, -18);
+  const vest = c.body || '#2e7d32';
+  const vestDk = shadeHex(vest, -32);
+  const acc = c.accColor || '#558b2f';
+  const accDk = shadeHex(acc, -28);
+  const shirt = '#d7ccc8', shirtDk = '#bcaaa4';
+  const pants = isFemale ? '#4e342e' : '#5d4037', pantsDk = '#3e2723';
+  const gid = (c.id || 'm').replace(/[^a-z0-9]/gi, '');
+
+  // Mata & alis ekspresif tanpa garis tebal kartun
+  const Lx = 129, Rx = 171, Ey = 126;
+  let eyes = '', brows = '', mouthSvg = '', extra = '';
+  if (blink) {
+    eyes = `<path d="M${Lx-9} ${Ey} Q${Lx} ${Ey+4} ${Lx+9} ${Ey}" fill="none" stroke="#212121" stroke-width="3.6" stroke-linecap="round"/><path d="M${Rx-9} ${Ey} Q${Rx} ${Ey+4} ${Rx+9} ${Ey}" fill="none" stroke="#212121" stroke-width="3.6" stroke-linecap="round"/>`;
+  } else if (expr === 'kaget') {
+    eyes = `<circle cx="${Lx}" cy="${Ey}" r="9.5" fill="#fff" stroke="#212121" stroke-width="2.2"/><circle cx="${Lx}" cy="${Ey}" r="4.5" fill="#212121"/><circle cx="${Lx+2}" cy="${Ey-2}" r="1.6" fill="#fff"/>`
+         + `<circle cx="${Rx}" cy="${Ey}" r="9.5" fill="#fff" stroke="#212121" stroke-width="2.2"/><circle cx="${Rx}" cy="${Ey}" r="4.5" fill="#212121"/><circle cx="${Rx+2}" cy="${Ey-2}" r="1.6" fill="#fff"/>`;
+    brows = `<path d="M${Lx-10} ${Ey-18} Q${Lx} ${Ey-24} ${Lx+10} ${Ey-17}" fill="none" stroke="#212121" stroke-width="3.4" stroke-linecap="round"/><path d="M${Rx-10} ${Ey-17} Q${Rx} ${Ey-24} ${Rx+10} ${Ey-18}" fill="none" stroke="#212121" stroke-width="3.4" stroke-linecap="round"/>`;
+  } else if (expr === 'ngakak') {
+    eyes = `<path d="M${Lx-8} ${Ey-4} L${Lx+2} ${Ey} L${Lx-8} ${Ey+4}" fill="none" stroke="#212121" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M${Rx+8} ${Ey-4} L${Rx-2} ${Ey} L${Rx+8} ${Ey+4}" fill="none" stroke="#212121" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>`;
+  } else {
+    eyes = `<circle cx="${Lx}" cy="${Ey}" r="5.6" fill="#212121"/><circle cx="${Lx+2}" cy="${Ey-2}" r="1.9" fill="#fff"/>`
+         + `<circle cx="${Rx}" cy="${Ey}" r="5.6" fill="#212121"/><circle cx="${Rx+2}" cy="${Ey-2}" r="1.9" fill="#fff"/>`;
+    if (expr === 'marah') {
+      brows = `<path d="M${Lx-10} ${Ey-15} L${Lx+9} ${Ey-9}" stroke="#212121" stroke-width="3.8" stroke-linecap="round"/><path d="M${Rx+10} ${Ey-15} L${Rx-9} ${Ey-9}" stroke="#212121" stroke-width="3.8" stroke-linecap="round"/>`;
+    } else if (expr === 'cemas') {
+      brows = `<path d="M${Lx-10} ${Ey-11} L${Lx+9} ${Ey-16}" stroke="#212121" stroke-width="3.2" stroke-linecap="round"/><path d="M${Rx-9} ${Ey-16} L${Rx+10} ${Ey-11}" stroke="#212121" stroke-width="3.2" stroke-linecap="round"/>`;
+      extra = `<path d="M196 104 Q203 116 196 123 Q189 116 196 104 Z" fill="#38bdf8"/>`;
+    } else if (expr === 'sombong') {
+      brows = `<path d="M${Lx-10} ${Ey-12} L${Lx+9} ${Ey-10}" stroke="#212121" stroke-width="3.4" stroke-linecap="round"/><path d="M${Rx-9} ${Ey-15} L${Rx+10} ${Ey-11}" stroke="#212121" stroke-width="3.4" stroke-linecap="round"/>`;
+    } else {
+      brows = `<path d="M${Lx-10} ${Ey-12} Q${Lx} ${Ey-17} ${Lx+10} ${Ey-12}" fill="none" stroke="#212121" stroke-width="${isFemale?'2.8':'3.6'}" stroke-linecap="round"/>`
+            + `<path d="M${Rx-10} ${Ey-12} Q${Rx} ${Ey-18} ${Rx+10} ${Ey-12}" fill="none" stroke="#212121" stroke-width="${isFemale?'2.8':'3.6'}" stroke-linecap="round"/>`;
+    }
+  }
+  if (isFemale && !blink && expr !== 'ngakak') {
+    eyes += `<path d="M${Lx-5} ${Ey-4} L${Lx-11} ${Ey-9} M${Lx-2} ${Ey-6} L${Lx-6} ${Ey-11}" stroke="#212121" stroke-width="2.2" stroke-linecap="round"/>`
+          + `<path d="M${Rx+5} ${Ey-4} L${Rx+11} ${Ey-9} M${Rx+2} ${Ey-6} L${Rx+6} ${Ey-11}" stroke="#212121" stroke-width="2.2" stroke-linecap="round"/>`;
+  }
+
+  // Mulut lip-sync halus
+  const My = 152;
+  if (mouth === 'round_o' || (expr === 'kaget' && mouth === 'closed')) mouthSvg = `<ellipse cx="150" cy="${My+2}" rx="8.5" ry="10.5" fill="#5d4037"/>`;
+  else if (mouth === 'wide_open') mouthSvg = `<path d="M134 ${My-1} Q150 ${My+22} 166 ${My-1} Z" fill="#5d4037"/><path d="M138 ${My} L162 ${My}" stroke="#fff" stroke-width="3.5"/>`;
+  else if (mouth === 'mid_open') mouthSvg = `<ellipse cx="150" cy="${My+2}" rx="11" ry="7.5" fill="#5d4037"/>`;
+  else if (mouth === 'small_open') mouthSvg = `<ellipse cx="150" cy="${My+1}" rx="7.5" ry="4.5" fill="#5d4037"/>`;
+  else if (mouth === 'smile_e' || expr === 'ngakak') mouthSvg = `<path d="M133 ${My-1} Q150 ${My+17} 167 ${My-1} Z" fill="#fff" stroke="#6d4c41" stroke-width="2.5" stroke-linejoin="round"/>`;
+  else if (expr === 'marah' || expr === 'cemas') mouthSvg = `<path d="M137 ${My+6} Q150 ${My-3} 163 ${My+6}" fill="none" stroke="#6d4c41" stroke-width="3" stroke-linecap="round"/>`;
+  else if (expr === 'sombong') mouthSvg = `<path d="M138 ${My+2} Q153 ${My+4} 164 ${My-4}" fill="none" stroke="#6d4c41" stroke-width="3" stroke-linecap="round"/>`;
+  else mouthSvg = `<path d="M135 ${My} Q150 ${My+12} 165 ${My}" fill="none" stroke="${isFemale?'#ad1457':'#6d4c41'}" stroke-width="3" stroke-linecap="round"/>`;
+
+  // Lengan kanan sesuai pose
+  const isWave = ['wave','salute','cheer'].includes(gesture);
+  const isPoint = ['point','aim','shoot','punch','push'].includes(gesture);
+  const rightArm = isWave
+    ? `<path d="M196 196 C220 206 232 184 239 157 L218 151 C213 170 204 179 191 177 Z" fill="url(#sh_${gid})"/>`
+      + `<circle cx="231" cy="147" r="11" fill="url(#sk_${gid})"/>`
+      + `<path d="M224 139 L221 129 M230 137 L230 126 M236 139 L239 129 M241 143 L248 138" stroke="${skinDk}" stroke-width="4" stroke-linecap="round"/>`
+    : isPoint
+    ? `<path d="M196 196 L252 192 L252 212 L194 216 Z" fill="url(#sh_${gid})"/><circle cx="256" cy="202" r="11" fill="url(#sk_${gid})"/>`
+    : `<path d="M196 196 C216 212 225 248 218 286 L196 280 C202 252 196 226 186 214 Z" fill="url(#sh_${gid})"/><circle cx="206" cy="288" r="11" fill="url(#sk_${gid})"/>`;
+
+  // Rambut / Hijab / Topi modern yang rapi
+  let headBack = '', headTop = '';
+  const isHijab = c.acc === 'hijab';
+  if (isHijab) {
+    headBack = `<path d="M92 126 Q92 66 150 66 Q208 66 208 126 Q216 178 196 212 L104 212 Q84 178 92 126 Z" fill="url(#ac_${gid})"/>`;
+    headTop = `<path fill-rule="evenodd" d="M92 126 Q92 66 150 66 Q208 66 208 126 Q212 174 188 198 Q150 218 112 198 Q88 174 92 126 Z M107 124 Q107 88 150 88 Q193 88 193 124 Q193 168 150 174 Q107 168 107 124 Z" fill="url(#ac_${gid})"/>`
+            + `<path d="M112 104 Q150 78 188 104" fill="none" stroke="#fff" stroke-width="2.5" opacity="0.25" stroke-linecap="round"/>`
+            + `<path d="M110 172 Q150 194 190 172 L195 204 Q150 220 105 204 Z" fill="${accDk}"/>`;
+  } else {
+    headTop = `<path d="M104 122 C100 90 116 74 150 74 C184 74 200 90 196 122 C191 102 179 97 150 97 C121 97 109 102 104 122 Z" fill="${c.acc==='rambut'||c.acc==='rambut_panjang'?acc:'#212121'}"/>`;
+    if (['topi','koboi','fedora','bucket_hat'].includes(c.acc)) {
+      headTop += `<ellipse cx="150" cy="96" rx="64" ry="16" fill="${accDk}"/>`
+               + `<ellipse cx="150" cy="94" rx="62" ry="14" fill="url(#ac_${gid})"/>`
+               + `<path d="M110 93 L118 58 C120 50 180 50 182 58 L190 93 Z" fill="${shadeHex(acc, 16)}"/>`
+               + `<path d="M113 82 Q150 90 187 82 L189 91 Q150 99 111 91 Z" fill="#4e342e"/>`
+               + `<circle cx="150" cy="72" r="7.5" fill="#fbc02d"/>`
+               + `<path d="M150 66 C154 70 154 75 150 77 C146 75 146 70 150 66 Z" fill="#2e7d32"/>`;
+    } else if (['helm','helm_motor','helm_polisi'].includes(c.acc)) {
+      headTop += `<path d="M98 96 Q150 38 202 96 Z" fill="url(#ac_${gid})"/><rect x="94" y="92" width="112" height="11" rx="5" fill="${accDk}"/>`;
+    } else if (c.acc === 'caping') {
+      headTop += `<polygon points="150,40 72,102 228,102" fill="#d4a359"/><line x1="76" y1="100" x2="224" y2="100" stroke="#78350f" stroke-width="3"/>`;
+    } else if (c.acc === 'kopiah') {
+      headTop += `<path d="M106 94 L110 62 Q150 56 190 62 L194 94 Z" fill="#1e1b22"/>`;
+    } else if (c.acc === 'beanie' || c.acc === 'kupluk_pom') {
+      headTop += `<path d="M100 98 Q104 46 150 46 Q196 46 200 98 Z" fill="url(#ac_${gid})"/><rect x="98" y="88" width="104" height="13" rx="6" fill="${accDk}"/>`;
+    } else if (c.acc === 'sanggul') {
+      headBack += `<circle cx="150" cy="54" r="20" fill="${acc}"/>`;
+    } else if (c.acc === 'ponytail') {
+      headBack += `<path d="M192 86 Q230 112 212 164 Q200 144 190 110 Z" fill="${acc}"/>`;
+    } else if (c.acc === 'rambut_panjang') {
+      headBack += `<path d="M98 104 L92 204 L208 204 L202 104 Z" fill="${acc}"/>`;
+    }
+  }
+
+  // Kaki & Sepatu / Rok
+  const legs = isFemale
+    ? `<rect x="122" y="318" width="22" height="54" rx="8" fill="url(#sk_${gid})"/><rect x="156" y="318" width="22" height="54" rx="8" fill="url(#sk_${gid})"/>`
+      + `<path d="M108 286 L192 286 L208 338 Q150 350 92 338 Z" fill="url(#pt_${gid})"/>`
+      + `<rect x="115" y="368" width="32" height="14" rx="6" fill="#212121"/><rect x="153" y="368" width="32" height="14" rx="6" fill="#212121"/>`
+    : `<path d="M114 294 L145 294 L140 368 L117 368 Z" fill="url(#pt_${gid})"/>`
+      + `<rect x="111" y="316" width="15" height="24" rx="2.5" fill="#4e342e"/><path d="M111 322 L126 322" stroke="#3e2723" stroke-width="1.5"/>`
+      + `<path d="M115 365 L142 365 L144 385 C144 390 104 391 104 383 C104 377 114 374 115 365 Z" fill="#212121"/><rect x="104" y="384" width="40" height="5" fill="#424242"/>`
+      + `<path d="M155 294 L186 294 L183 368 L160 368 Z" fill="url(#pt_${gid})"/>`
+      + `<rect x="174" y="316" width="15" height="24" rx="2.5" fill="#4e342e"/><path d="M174 322 L189 322" stroke="#3e2723" stroke-width="1.5"/>`
+      + `<path d="M158 365 L185 365 C186 374 196 377 196 383 C196 391 156 390 156 385 Z" fill="#212121"/><rect x="156" y="384" width="40" height="5" fill="#424242"/>`;
+
+  // Clipboard / HT kiri + badge & pocket di rompi
+  const leftClip = c.hand === 'buku' || c.hand === 'map'
+    ? `<g transform="rotate(-12 88 268)"><rect x="64" y="244" width="40" height="52" rx="4" fill="#8d6e63" stroke="#5d4037" stroke-width="2"/><rect x="69" y="250" width="30" height="40" rx="1" fill="#fffde7"/><rect x="76" y="240" width="16" height="7" rx="2" fill="#9e9e9e"/><line x1="74" y1="262" x2="94" y2="262" stroke="#bdbdbd" stroke-width="2"/><line x1="74" y1="270" x2="92" y2="270" stroke="#bdbdbd" stroke-width="2"/><circle cx="77" cy="280" r="3" fill="#4caf50"/></g>`
+    : '';
+  const extraFace = c.extra === 'kacamata' || c.extra === 'kacamata_bulat'
+    ? `<circle cx="${Lx}" cy="${Ey}" r="11" fill="none" stroke="#3e2723" stroke-width="2.6"/><circle cx="${Rx}" cy="${Ey}" r="11" fill="none" stroke="#3e2723" stroke-width="2.6"/><line x1="${Lx+11}" y1="${Ey}" x2="${Rx-11}" y2="${Ey}" stroke="#3e2723" stroke-width="2.6"/>`
+    : c.extra === 'masker'
+    ? `<rect x="114" y="140" width="72" height="30" rx="9" fill="#e2e8f0" stroke="#94a3b8" stroke-width="2"/>`
+    : c.extra === 'kumis'
+    ? `<path d="M132 146 Q142 139 150 146 Q158 139 168 146" fill="none" stroke="#212121" stroke-width="4.5" stroke-linecap="round"/>`
+    : '';
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="400" viewBox="0 0 300 400">
+    <defs>
+      <linearGradient id="sk_${gid}" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="${skin}"/><stop offset="100%" stop-color="${skinDk}"/></linearGradient>
+      <linearGradient id="vs_${gid}" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="${vest}"/><stop offset="100%" stop-color="${vestDk}"/></linearGradient>
+      <linearGradient id="sh_${gid}" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="${shirt}"/><stop offset="100%" stop-color="${shirtDk}"/></linearGradient>
+      <linearGradient id="pt_${gid}" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="${pants}"/><stop offset="100%" stop-color="${pantsDk}"/></linearGradient>
+      <linearGradient id="ac_${gid}" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="${acc}"/><stop offset="100%" stop-color="${accDk}"/></linearGradient>
+      <filter id="ds_${gid}" x="-12%" y="-10%" width="124%" height="124%"><feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#1b5e20" flood-opacity="0.22"/></filter>
+    </defs>
+    <g filter="url(#ds_${gid})">
+      ${legs}
+      <g>
+        <path d="M104 196 C84 210 74 246 84 282 L104 276 C99 250 106 226 117 212 Z" fill="url(#sh_${gid})"/>
+        <circle cx="95" cy="283" r="11" fill="url(#sk_${gid})"/>
+        ${leftClip}
+      </g>
+      ${rightArm}
+      <g>
+        <path d="M106 188 C106 181 194 181 194 188 L192 292 L108 292 Z" fill="url(#sh_${gid})"/>
+        <path d="M130 183 L150 202 L135 211 L120 190 Z" fill="#ebe5e0"/>
+        <path d="M170 183 L150 202 L165 211 L180 190 Z" fill="#ebe5e0"/>
+        <circle cx="150" cy="216" r="2.2" fill="#795548"/><circle cx="150" cy="239" r="2.2" fill="#795548"/><circle cx="150" cy="262" r="2.2" fill="#795548"/>
+        <path d="M104 188 L134 188 L139 290 L106 290 Z" fill="url(#vs_${gid})"/>
+        <path d="M166 188 L196 188 L194 290 L161 290 Z" fill="url(#vs_${gid})"/>
+        <polygon points="120,206 129,211 127,221 120,225 113,221 111,211" fill="#fbc02d" stroke="#fff" stroke-width="1.2"/>
+        <path d="M120 211 L124 218 L116 218 Z" fill="${vestDk}"/>
+        <rect x="110" y="250" width="22" height="24" rx="3" fill="${vestDk}"/><path d="M110 256 L132 256" stroke="#a5d6a7" stroke-width="1.4"/>
+        <rect x="168" y="250" width="22" height="24" rx="3" fill="${vestDk}"/><path d="M168 256 L190 256" stroke="#a5d6a7" stroke-width="1.4"/>
+        ${c.hand==='ht' ? `<rect x="172" y="207" width="15" height="25" rx="2" fill="#263238"/><line x1="176" y1="207" x2="176" y2="188" stroke="#263238" stroke-width="2.6" stroke-linecap="round"/><circle cx="179" cy="214" r="2.5" fill="#4caf50"/>` : ''}
+        <rect x="106" y="286" width="88" height="12" rx="2" fill="#212121"/>
+        <rect x="141" y="284" width="18" height="16" rx="2" fill="#ffb300" stroke="#e65100" stroke-width="1.4"/>
+      </g>
+      <g>
+        ${headBack}
+        <rect x="135" y="166" width="30" height="24" rx="8" fill="${skinDk}"/>
+        ${isHijab ? '' : `<circle cx="105" cy="130" r="10.5" fill="url(#sk_${gid})"/><circle cx="195" cy="130" r="10.5" fill="url(#sk_${gid})"/>`}
+        <path d="M107 112 C107 80 193 80 193 112 C193 153 176 175 150 175 C124 175 107 153 107 112 Z" fill="url(#sk_${gid})"/>
+        ${headTop}
+        ${brows}${eyes}
+        <ellipse cx="121" cy="138" rx="6.5" ry="3.8" fill="#e57373" opacity="${isFemale?'0.52':'0.32'}"/>
+        <ellipse cx="179" cy="138" rx="6.5" ry="3.8" fill="#e57373" opacity="${isFemale?'0.52':'0.32'}"/>
+        <path d="M150 128 L146.5 141 Q150 144.5 153.5 141" fill="none" stroke="#c68642" stroke-width="2.2" stroke-linecap="round"/>
+        ${mouthSvg}${extraFace}${extra}
+      </g>
+    </g>
+  </svg>`;
+}
+
+function makeRobloxCharSvg(c, expr='netral', mouth='closed', gesture='idle', blink=false) {
+  const isFemale = inferGender(c) === 'cewek';
+  const skin = c.skin || '#f2c49b';
+  const skinLt = shadeHex(skin, 8);
+  const skinDk = shadeHex(skin, -22);
+  const vest = c.body || '#6c7d47';
+  const vestDk = shadeHex(vest, -28);
+  const vestEdge = shadeHex(vest, -58);
+  const acc = c.accColor || '#556b2f';
+  const accDk = shadeHex(acc, -26);
+  const accEdge = shadeHex(acc, -54);
+  const gid = (c.id || 'r').replace(/[^a-z0-9]/gi, '');
+  const label = (c.name || 'TOKOH').toUpperCase().slice(0, 7);
+
+  // Ekspresi mata & alis (gaya Roblox blocky rapi)
+  let eyes = '', brows = '', mouthSvg = '', extra = '';
+  if (blink) {
+    eyes = `<path d="M174 155 Q182 160 190 155" fill="none" stroke="#1a1a1a" stroke-width="3.8" stroke-linecap="round"/><path d="M210 155 Q218 160 226 155" fill="none" stroke="#1a1a1a" stroke-width="3.8" stroke-linecap="round"/>`;
+  } else if (expr === 'kaget') {
+    eyes = `<circle cx="182" cy="155" r="10.5" fill="#fff" stroke="#1a1a1a" stroke-width="2.6"/><circle cx="182" cy="155" r="5" fill="#1a1a1a"/><circle cx="184" cy="152" r="2" fill="#fff"/>`
+         + `<circle cx="218" cy="155" r="10.5" fill="#fff" stroke="#1a1a1a" stroke-width="2.6"/><circle cx="218" cy="155" r="5" fill="#1a1a1a"/><circle cx="220" cy="152" r="2" fill="#fff"/>`;
+    brows = `<path d="M171 138 Q181 130 191 138" fill="none" stroke="#1a1a1a" stroke-width="3.5" stroke-linecap="round"/><path d="M209 138 Q219 130 229 138" fill="none" stroke="#1a1a1a" stroke-width="3.5" stroke-linecap="round"/>`;
+  } else if (expr === 'ngakak') {
+    eyes = `<path d="M174 150 L186 155 L174 160" fill="none" stroke="#1a1a1a" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M226 150 L214 155 L226 160" fill="none" stroke="#1a1a1a" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/>`;
+  } else {
+    eyes = `<ellipse cx="182" cy="155" rx="5.5" ry="7" fill="#1a1a1a"/><circle cx="184" cy="152" r="2" fill="#ffffff"/>`
+         + `<ellipse cx="218" cy="155" rx="5.5" ry="7" fill="#1a1a1a"/><circle cx="220" cy="152" r="2" fill="#ffffff"/>`;
+    if (expr === 'marah') {
+      brows = `<path d="M172 140 L190 146" stroke="#1a1a1a" stroke-width="4" stroke-linecap="round"/><path d="M228 140 L210 146" stroke="#1a1a1a" stroke-width="4" stroke-linecap="round"/>`;
+    } else if (expr === 'cemas') {
+      brows = `<path d="M172 145 L190 139" stroke="#1a1a1a" stroke-width="3.5" stroke-linecap="round"/><path d="M210 139 L228 145" stroke="#1a1a1a" stroke-width="3.5" stroke-linecap="round"/>`;
+      extra = `<path d="M244 134 Q252 148 244 157 Q236 148 244 134 Z" fill="#38bdf8" stroke="#1a1a1a" stroke-width="2"/>`;
+    } else {
+      brows = `<path d="M174 144 Q181 138 188 144" fill="none" stroke="#1a1a1a" stroke-width="3.5" stroke-linecap="round"/><path d="M212 144 Q219 138 226 144" fill="none" stroke="#1a1a1a" stroke-width="3.5" stroke-linecap="round"/>`;
+    }
+  }
+  if (isFemale) {
+    if (!blink && expr !== 'ngakak') {
+      eyes += `<path d="M176 149 L169 143 M180 147 L175 140" stroke="#1a1a1a" stroke-width="2.6" stroke-linecap="round"/>`
+            + `<path d="M224 149 L231 143 M220 147 L225 140" stroke="#1a1a1a" stroke-width="2.6" stroke-linecap="round"/>`;
+    }
+    extra += `<ellipse cx="168" cy="168" rx="8" ry="4.5" fill="#fb7185" opacity="0.5"/><ellipse cx="232" cy="168" rx="8" ry="4.5" fill="#fb7185" opacity="0.5"/>`;
+  }
+
+  // Mulut lip-sync Roblox
+  if (mouth === 'round_o' || (expr === 'kaget' && mouth === 'closed')) mouthSvg = `<ellipse cx="200" cy="180" rx="10" ry="12" fill="#3e2723" stroke="#1a1a1a" stroke-width="2.5"/>`;
+  else if (mouth === 'wide_open') mouthSvg = `<path d="M176 174 Q200 198 224 174 Z" fill="#3e2723" stroke="#1a1a1a" stroke-width="2.5"/><path d="M180 175 Q200 180 220 175 L218 181 Q200 185 182 181 Z" fill="#fff"/>`;
+  else if (mouth === 'mid_open') mouthSvg = `<ellipse cx="200" cy="180" rx="13" ry="8.5" fill="#3e2723" stroke="#1a1a1a" stroke-width="2.2"/>`;
+  else if (mouth === 'small_open') mouthSvg = `<ellipse cx="200" cy="179" rx="8" ry="5" fill="#3e2723" stroke="#1a1a1a" stroke-width="2"/>`;
+  else if (expr === 'marah' || expr === 'cemas') mouthSvg = `<path d="M180 186 Q200 173 220 186" fill="none" stroke="#1a1a1a" stroke-width="3.2" stroke-linecap="round"/>`;
+  else mouthSvg = `<path d="M176 174 Q200 194 224 174 Q200 180 176 174 Z" fill="#3e2723" stroke="#1a1a1a" stroke-width="2.5" stroke-linejoin="round"/><path d="M180 175 Q200 180 220 175 L218 181 Q200 185 182 181 Z" fill="#fff"/><path d="M188 183 Q200 190 212 183 Q200 180 188 183 Z" fill="#e57373"/>`;
+
+  // Pose lengan kanan Roblox
+  const isWave = ['wave','salute','cheer'].includes(gesture);
+  const rArmRot = isWave ? 'rotate(-126 286 238)' : ['point','aim','shoot','punch','push'].includes(gesture) ? 'rotate(-88 286 238)' : 'rotate(-14 286 238)';
+
+  // Rambut / Hijab / Topi Roblox
+  let headBack = '', headTop = '';
+  const isHijab = c.acc === 'hijab';
+  if (isHijab) {
+    headBack = `<path d="M132 152 C132 94 268 94 268 152 L274 226 L126 226 Z" fill="${acc}" stroke="${accEdge}" stroke-width="3"/>`;
+    headTop = `<path fill-rule="evenodd" d="M132 152 C132 94 268 94 268 152 Q272 204 246 218 L154 218 Q128 204 132 152 Z M152 154 C152 122 248 122 248 154 C248 192 226 202 200 202 C174 202 152 192 152 154 Z" fill="${acc}" stroke="${accEdge}" stroke-width="3"/>`
+            + `<path d="M158 140 Q200 112 242 140" fill="none" stroke="#fff" stroke-width="2.5" opacity="0.25" stroke-linecap="round"/>`;
+  } else {
+    headTop = `<path d="M144 138 C144 102 256 102 256 138 L252 152 L244 142 L236 128 L220 136 L202 124 L182 136 L166 128 L156 142 L148 152 Z" fill="${c.acc==='rambut'||c.acc==='rambut_panjang'?acc:'#1e1e1e'}" stroke="#0d0d0d" stroke-width="2.5"/>`;
+    if (['topi','koboi','fedora','bucket_hat'].includes(c.acc)) {
+      headTop += `<ellipse cx="200" cy="116" rx="84" ry="20" fill="${accDk}" stroke="${accEdge}" stroke-width="3"/>`
+               + `<ellipse cx="200" cy="113" rx="82" ry="17" fill="${acc}"/>`
+               + `<path d="M150 112 L158 72 C160 60 240 60 242 72 L250 112 Z" fill="url(#rv_${gid})" stroke="${accEdge}" stroke-width="3"/>`
+               + `<path d="M152 100 Q200 108 248 100 L250 112 Q200 120 150 112 Z" fill="${accDk}"/>`
+               + `<path d="M200 78 C207 82 208 91 200 94 C192 91 193 82 200 78 Z" fill="#dce775" stroke="#33691e" stroke-width="2"/>`
+               + `<line x1="200" y1="80" x2="200" y2="93" stroke="#33691e" stroke-width="1.5"/>`;
+    } else if (['helm','helm_motor','helm_polisi'].includes(c.acc)) {
+      headTop += `<path d="M142 116 Q200 50 258 116 Z" fill="${acc}" stroke="${accEdge}" stroke-width="3"/><rect x="136" y="110" width="128" height="14" rx="6" fill="${accDk}" stroke="${accEdge}" stroke-width="2.5"/>`;
+    } else if (c.acc === 'caping') {
+      headTop += `<polygon points="200,52 104,122 296,122" fill="#d4a359" stroke="#78350f" stroke-width="3"/>`;
+    } else if (c.acc === 'kopiah') {
+      headTop += `<path d="M148 114 L152 76 Q200 70 248 76 L252 114 Z" fill="#1e1b22" stroke="#000" stroke-width="2.5"/>`;
+    } else if (c.acc === 'beanie' || c.acc === 'kupluk_pom') {
+      headTop += `<path d="M142 118 Q146 60 200 60 Q254 60 258 118 Z" fill="${acc}" stroke="${accEdge}" stroke-width="3"/><rect x="140" y="108" width="120" height="16" rx="6" fill="${accDk}" stroke="${accEdge}" stroke-width="2.5"/>`;
+    } else if (c.acc === 'sanggul') {
+      headBack += `<circle cx="200" cy="82" r="24" fill="${acc}" stroke="#0d0d0d" stroke-width="2.5"/>`;
+    } else if (c.acc === 'ponytail') {
+      headBack += `<path d="M250 112 Q296 144 274 206 Q260 182 246 146 Z" fill="${acc}" stroke="#0d0d0d" stroke-width="2.5"/>`;
+    }
+  }
+
+  // Kaki & Sepatu Boots (rok A-line untuk cewek)
+  const legs = isFemale
+    ? `<rect x="144" y="346" width="48" height="114" rx="6" fill="url(#rs_${gid})" stroke="#9e6d47" stroke-width="3"/>`
+      + `<rect x="208" y="346" width="48" height="114" rx="6" fill="url(#rs_${gid})" stroke="#9e6d47" stroke-width="3"/>`
+      + `<path d="M132 328 L268 328 L286 392 Q200 408 114 392 Z" fill="url(#rp_${gid})" stroke="#2b2018" stroke-width="3"/>`
+      + `<rect x="136" y="452" width="60" height="32" rx="10" fill="url(#rb_${gid})" stroke="#1a1918" stroke-width="3"/>`
+      + `<rect x="204" y="452" width="60" height="32" rx="10" fill="url(#rb_${gid})" stroke="#1a1918" stroke-width="3"/>`
+    : `<rect x="136" y="346" width="59" height="120" rx="6" fill="url(#rp_${gid})" stroke="#2b2018" stroke-width="3"/>`
+      + `<rect x="128" y="382" width="12" height="36" rx="2" fill="#4f3c2f" stroke="#2b2018" stroke-width="2.5"/><line x1="136" y1="422" x2="195" y2="422" stroke="#33261c" stroke-width="2.5"/>`
+      + `<rect x="205" y="346" width="59" height="120" rx="6" fill="url(#rp_${gid})" stroke="#2b2018" stroke-width="3"/>`
+      + `<rect x="260" y="382" width="12" height="36" rx="2" fill="#4f3c2f" stroke="#2b2018" stroke-width="2.5"/><line x1="205" y1="422" x2="264" y2="422" stroke="#33261c" stroke-width="2.5"/>`
+      + `<rect x="130" y="452" width="66" height="34" rx="10" fill="url(#rb_${gid})" stroke="#1a1918" stroke-width="3"/><path d="M130 476 L196 476 L196 482 C196 486 130 486 130 482 Z" fill="#1f1e1d"/><line x1="148" y1="458" x2="178" y2="458" stroke="#75726e" stroke-width="2.5" stroke-linecap="round"/><line x1="150" y1="464" x2="176" y2="464" stroke="#75726e" stroke-width="2.5" stroke-linecap="round"/>`
+      + `<rect x="204" y="452" width="66" height="34" rx="10" fill="url(#rb_${gid})" stroke="#1a1918" stroke-width="3"/><path d="M204 476 L270 476 L270 482 C270 486 204 486 204 482 Z" fill="#1f1e1d"/><line x1="222" y1="458" x2="252" y2="458" stroke="#75726e" stroke-width="2.5" stroke-linecap="round"/><line x1="224" y1="464" x2="250" y2="464" stroke="#75726e" stroke-width="2.5" stroke-linecap="round"/>`;
+
+  const clipLeft = (c.hand === 'buku' || c.hand === 'map')
+    ? `<g transform="rotate(-12 108 295)"><rect x="64" y="256" width="66" height="84" rx="5" fill="#9c7a56" stroke="#4f3b26" stroke-width="3"/><rect x="70" y="264" width="54" height="70" rx="2" fill="#f5efe0"/><rect x="85" y="250" width="24" height="12" rx="3" fill="#90a4ae" stroke="#455a64" stroke-width="2"/><line x1="77" y1="278" x2="115" y2="278" stroke="#b0bec5" stroke-width="2.5" stroke-linecap="round"/><line x1="77" y1="288" x2="112" y2="288" stroke="#b0bec5" stroke-width="2.5" stroke-linecap="round"/><line x1="77" y1="298" x2="108" y2="298" stroke="#b0bec5" stroke-width="2.5" stroke-linecap="round"/><line x1="77" y1="308" x2="114" y2="308" stroke="#b0bec5" stroke-width="2.5" stroke-linecap="round"/></g>`
+    : '';
+  const extraFace = c.extra === 'kacamata' || c.extra === 'kacamata_bulat'
+    ? `<circle cx="182" cy="155" r="13" fill="none" stroke="#1e293b" stroke-width="3"/><circle cx="218" cy="155" r="13" fill="none" stroke="#1e293b" stroke-width="3"/><line x1="195" y1="155" x2="205" y2="155" stroke="#1e293b" stroke-width="3"/>`
+    : c.extra === 'masker'
+    ? `<rect x="158" y="166" width="84" height="32" rx="8" fill="#e2e8f0" stroke="#64748b" stroke-width="2.5"/>`
+    : c.extra === 'kumis'
+    ? `<path d="M178 171 Q190 162 200 171 Q210 162 222 171" fill="none" stroke="#1a1a1a" stroke-width="5.5" stroke-linecap="round"/>`
+    : '';
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 540" width="300" height="400">
+    <defs>
+      <linearGradient id="rs_${gid}" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="${skinDk}"/><stop offset="20%" stop-color="${skinLt}"/><stop offset="80%" stop-color="${skinLt}"/><stop offset="100%" stop-color="${skinDk}"/></linearGradient>
+      <linearGradient id="rv_${gid}" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="${vest}"/><stop offset="100%" stop-color="${vestDk}"/></linearGradient>
+      <linearGradient id="rh_${gid}" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="#a89e82"/><stop offset="50%" stop-color="#bfb69a"/><stop offset="100%" stop-color="#968c72"/></linearGradient>
+      <linearGradient id="rp_${gid}" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="#5c4738"/><stop offset="100%" stop-color="#3e2f24"/></linearGradient>
+      <linearGradient id="rb_${gid}" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="#4a4845"/><stop offset="100%" stop-color="#2b2a28"/></linearGradient>
+      <radialGradient id="rf_${gid}" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#2e3d1e" stop-opacity="0.32"/><stop offset="100%" stop-color="#2e3d1e" stop-opacity="0"/></radialGradient>
+    </defs>
+    <ellipse cx="200" cy="492" rx="115" ry="18" fill="url(#rf_${gid})"/>
+    ${legs}
+    <g>
+      <g transform="rotate(14 115 245)">
+        <rect x="76" y="218" width="54" height="106" rx="8" fill="url(#rh_${gid})" stroke="#4f4837" stroke-width="3"/>
+        <line x1="76" y1="298" x2="130" y2="298" stroke="#736b55" stroke-width="2.5"/>
+        <path d="M84 324 L122 324 L122 350 C122 362 84 362 84 350 Z" fill="url(#rs_${gid})" stroke="#9e6d47" stroke-width="3"/>
+      </g>
+      ${clipLeft}
+    </g>
+    <g transform="${rArmRot}">
+      <rect x="260" y="210" width="54" height="96" rx="8" fill="url(#rh_${gid})" stroke="#4f4837" stroke-width="3"/>
+      <line x1="260" y1="286" x2="314" y2="286" stroke="#736b55" stroke-width="2.5"/>
+      <path d="M265 306 L309 306 L309 332 C309 348 265 348 265 332 Z" fill="url(#rs_${gid})" stroke="#9e6d47" stroke-width="3"/>
+    </g>
+    <g>
+      <rect x="132" y="206" width="136" height="142" rx="10" fill="url(#rh_${gid})" stroke="#4f4837" stroke-width="3"/>
+      <path d="M174 206 L200 232 L182 240 L164 206 Z" fill="#cfc7ad" stroke="#4f4837" stroke-width="2"/>
+      <path d="M226 206 L200 232 L218 240 L236 206 Z" fill="#cfc7ad" stroke="#4f4837" stroke-width="2"/>
+      <line x1="200" y1="232" x2="200" y2="328" stroke="#736b55" stroke-width="2.5"/>
+      <circle cx="200" cy="252" r="2.5" fill="#4f4837"/><circle cx="200" cy="276" r="2.5" fill="#4f4837"/><circle cx="200" cy="300" r="2.5" fill="#4f4837"/>
+      <rect x="132" y="206" width="52" height="126" rx="6" fill="url(#rv_${gid})" stroke="${vestEdge}" stroke-width="3"/>
+      <rect x="216" y="206" width="52" height="126" rx="6" fill="url(#rv_${gid})" stroke="${vestEdge}" stroke-width="3"/>
+      <rect x="140" y="280" width="36" height="40" rx="3" fill="${vestDk}" stroke="${vestEdge}" stroke-width="2"/><line x1="140" y1="292" x2="176" y2="292" stroke="${vestEdge}" stroke-width="2"/>
+      <rect x="224" y="280" width="36" height="40" rx="3" fill="${vestDk}" stroke="${vestEdge}" stroke-width="2"/><line x1="224" y1="292" x2="260" y2="292" stroke="${vestEdge}" stroke-width="2"/>
+      <rect x="141" y="254" width="36" height="14" rx="2" fill="#212121" stroke="#b0a994" stroke-width="1.2"/>
+      <text x="159" y="264" font-family="sans-serif" font-size="8" font-weight="bold" fill="#e8e2d0" text-anchor="middle">${label}</text>
+      <circle cx="242" cy="246" r="14" fill="#e8e2d0" stroke="${vestEdge}" stroke-width="2"/><circle cx="242" cy="246" r="10.5" fill="#4caf50"/><path d="M242 238 L247 249 L237 249 Z" fill="#1b5e20"/>
+      ${c.hand==='ht' ? `<g><line x1="138" y1="210" x2="138" y2="176" stroke="#212121" stroke-width="4" stroke-linecap="round"/><rect x="128" y="206" width="26" height="44" rx="4" fill="#37474f" stroke="#1c262b" stroke-width="2.5"/><rect x="133" y="214" width="16" height="12" rx="1.5" fill="#263238"/><circle cx="141" cy="236" r="3" fill="#ff5252"/></g>` : ''}
+      <rect x="132" y="328" width="136" height="18" rx="2" fill="#2b211a" stroke="#1a140f" stroke-width="2.5"/>
+      <rect x="184" y="326" width="32" height="22" rx="3" fill="#757575" stroke="#212121" stroke-width="2.5"/>
+    </g>
+    <g>
+      ${headBack}
+      <rect x="180" y="192" width="40" height="16" fill="${skinDk}"/>
+      <rect x="148" y="114" width="104" height="90" rx="20" fill="url(#rs_${gid})" stroke="#9e6d47" stroke-width="3"/>
+      ${headTop}${brows}${eyes}${mouthSvg}${extraFace}${extra}
+    </g>
+  </svg>`;
+}
+
+// ---------- DISPATCHER: HANYA 2 STYLE FLAGSHIP (MODERN & ROBLOX) ----------
+function makeCharSvg(c, expr='netral', mouth='closed', gesture='idle', blink=false) {
+  if ((c.style || 'modern') === 'roblox') return makeRobloxCharSvg(c, expr, mouth, gesture, blink);
+  return makeModernCharSvg(c, expr, mouth, gesture, blink);
+}
+
+const texCache = new Map();
+function getCharTexture(c, expr, mouth, gesture, blink) {
+  const key = `${c.id}|${c.name||''}|${inferGender(c)}|${c.style==='roblox'?'roblox':'modern'}|${c.body}|${c.acc}|${c.accColor}|${c.extra||'none'}|${c.hand||'none'}|${expr}|${mouth}|${gesture}|${blink?1:0}`;
+  if (texCache.has(key)) return texCache.get(key);
+  const cv = document.createElement('canvas'); cv.width = 300; cv.height = 400;
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  tex.userData = { ready: false };
+  const svg = makeCharSvg(c, expr, mouth, gesture, blink);
+  const img = new Image();
+  img.onload = () => {
+    const ctx = cv.getContext('2d');
+    ctx.clearRect(0,0,300,400);
+    ctx.drawImage(img,0,0);
+    tex.userData.ready = true;
+    tex.needsUpdate = true;
+    if (!state.playing) renderAtTime(state.playT);
+  };
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  texCache.set(key, tex);
+  return tex;
+}
+
+// ---------- SVG PROP & HEWAN (24 Objek Drama + Custom DB) ----------
+function makePropSvg(name) {
+  let inner = '';
+  const defs = `<defs>
+    <linearGradient id="tgFur" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#fb923c"/><stop offset="52%" stop-color="#ea580c"/><stop offset="100%" stop-color="#9a3412"/></linearGradient>
+    <linearGradient id="tgBelly" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="#fff7ed"/><stop offset="100%" stop-color="#fed7aa"/></linearGradient>
+    <linearGradient id="pwL" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#a1887f"/><stop offset="100%" stop-color="#5d4037"/></linearGradient>
+    <linearGradient id="pwD" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="#5d4037"/><stop offset="100%" stop-color="#3e2723"/></linearGradient>
+    <linearGradient id="pMet" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#e2e8f0"/><stop offset="55%" stop-color="#94a3b8"/><stop offset="100%" stop-color="#334155"/></linearGradient>
+    <linearGradient id="pOrg" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="#fb923c"/><stop offset="100%" stop-color="#c2410c"/></linearGradient>
+    <linearGradient id="pRk" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#cbd5e1"/><stop offset="100%" stop-color="#475569"/></linearGradient>
+    <linearGradient id="pLf" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#a3e635"/><stop offset="100%" stop-color="#3f6212"/></linearGradient>
+    <radialGradient id="pEmb" cx="50%" cy="55%" r="55%"><stop offset="0%" stop-color="#fde047" stop-opacity="0.9"/><stop offset="60%" stop-color="#f97316" stop-opacity="0.45"/><stop offset="100%" stop-color="#7c2d12" stop-opacity="0"/></radialGradient>
+    <filter id="pSh" x="-15%" y="-15%" width="130%" height="130%"><feDropShadow dx="0" dy="6" stdDeviation="4" flood-color="#0f172a" flood-opacity="0.32"/></filter>
+  </defs>`;
+  if (name === 'harimau') inner = `<g transform="translate(14,56) scale(1.06)" filter="url(#pSh)">
+    <ellipse cx="128" cy="170" rx="102" ry="12" fill="#0f172a" opacity="0.28"/>
+    <path d="M52 102 C18 88 10 56 26 42 C32 36 40 42 36 52 C28 66 36 86 64 96 Z" fill="url(#tgFur)"/>
+    <path d="M24 58 L35 61 M22 72 L34 74 M31 85 L42 82 M44 95 L50 88" stroke="#1c1917" stroke-width="4" stroke-linecap="round"/>
+    <path d="M68 118 L56 158 L70 166 L80 162 L78 154 L76 124 Z" fill="#9a3412"/>
+    <path d="M168 122 L176 164 L196 166 L196 158 L186 154 L182 118 Z" fill="#9a3412"/>
+    <path d="M48 96 C62 76 108 74 148 76 C174 78 192 84 198 104 C200 118 190 132 164 134 C128 136 92 132 62 126 C48 122 42 108 48 96 Z" fill="url(#tgFur)"/>
+    <path d="M78 124 C104 134 146 135 174 128 C166 137 128 140 82 132 Z" fill="url(#tgBelly)"/>
+    <path d="M62 102 C56 116 54 136 62 166 L86 168 C88 160 84 154 78 152 C82 132 88 118 86 104 Z" fill="url(#tgFur)"/>
+    <path d="M148 96 C146 116 146 142 152 168 L178 168 C180 160 175 154 168 152 C170 132 174 114 172 98 Z" fill="url(#tgFur)"/>
+    <path d="M76 80 L72 96 L82 92 L84 78 Z M98 76 L94 102 L106 96 L108 76 Z M122 76 L116 108 L128 100 L132 76 Z M146 76 L138 110 L152 102 L156 77 Z M168 80 L162 106 L174 100 L176 82 Z" fill="#1c1917"/>
+    <path d="M60 120 L74 124 L62 128 Z M61 136 L76 140 L63 144 Z M150 122 L166 126 L151 130 Z M151 138 L166 142 L153 146 Z" fill="#1c1917"/>
+    <path d="M174 82 C192 72 212 72 222 86 L216 120 C200 126 184 124 174 114 Z" fill="url(#tgFur)"/>
+    <g transform="translate(192,66)">
+      <path d="M8 10 C4 -4 18 -6 22 8 Z" fill="#9a3412"/><circle cx="14" cy="4" r="3" fill="#fff7ed"/>
+      <path d="M36 8 C38 -6 52 -4 48 10 Z" fill="#9a3412"/><circle cx="43" cy="4" r="3" fill="#fff7ed"/>
+      <path d="M4 18 C4 4 46 2 52 18 L58 34 L50 48 C40 56 18 56 8 46 L0 32 Z" fill="url(#tgFur)"/>
+      <path d="M2 30 L16 32 L14 48 L4 44 Z M42 32 L54 30 L52 44 L40 48 Z" fill="url(#tgBelly)"/>
+      <path d="M18 10 L28 16 L38 10 L34 19 L28 24 L22 19 Z" fill="#1c1917"/>
+      <polygon points="14,22 24,25 16,29" fill="#fbbf24"/><circle cx="19" cy="25.5" r="1.8" fill="#0f172a"/>
+      <polygon points="44,22 34,25 42,29" fill="#fbbf24"/><circle cx="39" cy="25.5" r="1.8" fill="#0f172a"/>
+      <polygon points="24,33 34,33 29,39" fill="#450a0a"/>
+      <path d="M18 44 Q29 38 40 44 L36 52 Q29 55 22 52 Z" fill="#450a0a"/>
+      <polygon points="21,43 24,49 26,43" fill="#ffffff"/><polygon points="32,43 34,49 37,43" fill="#ffffff"/>
+      <path d="M12 37 L-4 35 M12 40 L-6 42 M46 37 L62 35 M46 40 L64 42" stroke="#fff7ed" stroke-width="1.4" stroke-linecap="round"/>
+    </g>
+  </g>`;
+  else if (name === 'rusa') inner = `<g transform="translate(26,42) scale(1.05)" filter="url(#pSh)">
+    <ellipse cx="118" cy="184" rx="76" ry="10" fill="#0f172a" opacity="0.24"/>
+    <path d="M62 118 L54 180 L64 182 L76 126 Z M136 116 L142 180 L152 182 L152 118 Z" fill="#78350f"/>
+    <path d="M44 102 C62 84 118 82 152 94 C166 102 164 128 138 134 C104 140 62 134 46 120 Z" fill="url(#pwL)"/>
+    <path d="M74 128 C102 136 132 135 148 128 L138 138 C108 144 82 138 74 128 Z" fill="#fde68a"/>
+    <path d="M142 94 L164 48 L182 54 L164 112 Z" fill="url(#pwL)"/>
+    <path d="M162 46 C172 38 196 42 204 54 L196 68 L170 68 Z" fill="url(#pwL)"/>
+    <path d="M168 42 L156 12 M162 28 L146 22 M176 42 L188 10 M182 26 L198 20" stroke="#451a03" stroke-width="4.5" stroke-linecap="round"/>
+    <circle cx="182" cy="52" r="2.8" fill="#0f172a"/><ellipse cx="202" cy="56" rx="4" ry="3" fill="#0f172a"/>
+  </g>`;
+  else if (name === 'burung' || name === 'elang') inner = `<g transform="translate(24,52)" filter="url(#pSh)">
+    <path d="M126 88 C74 28 24 38 6 72 C48 66 84 82 118 104 Z" fill="${name==='elang'?'#5d4037':'#0369a1'}"/>
+    <path d="M132 88 C184 22 232 34 252 68 C210 62 174 82 138 104 Z" fill="${name==='elang'?'#795548':'#0284c7'}"/>
+    <ellipse cx="129" cy="102" rx="34" ry="18" fill="${name==='elang'?'#3e2723':'#0ea5e9'}"/>
+    <circle cx="158" cy="92" r="14" fill="${name==='elang'?'#fef3c7':'#38bdf8'}"/>
+    <polygon points="170,88 188,96 168,100" fill="#f59e0b"/><circle cx="163" cy="89" r="2.5" fill="#0f172a"/>
+  </g>`;
+  else if (name === 'ular') inner = `<g transform="translate(46,40)" filter="url(#pSh)">
+    <ellipse cx="104" cy="166" rx="74" ry="11" fill="#0f172a" opacity="0.24"/>
+    <path d="M36 154 C36 126 168 126 168 152 C168 176 52 176 52 146 C52 118 128 118 124 84" fill="none" stroke="#15803d" stroke-width="24" stroke-linecap="round"/>
+    <path d="M104 92 C92 52 152 52 142 92 Z" fill="#166534"/>
+    <ellipse cx="122" cy="72" rx="18" ry="14" fill="#22c55e"/>
+    <circle cx="115" cy="68" r="3" fill="#fde047"/><circle cx="129" cy="68" r="3" fill="#fde047"/>
+    <path d="M122 82 L122 98 L116 106 M122 98 L128 106" stroke="#ef4444" stroke-width="2.5" fill="none"/>
+  </g>`;
+  else if (name === 'api_unggun') inner = `<g transform="translate(64,62) scale(1.1)" filter="url(#pSh)">
+    <circle cx="84" cy="96" r="76" fill="url(#pEmb)"/>
+    <rect x="34" y="122" width="102" height="18" rx="9" transform="rotate(-14 85 131)" fill="url(#pwD)"/>
+    <rect x="34" y="122" width="102" height="18" rx="9" transform="rotate(14 85 131)" fill="#271915"/>
+    <path d="M84 22 C116 62 128 96 108 122 C96 136 72 136 60 122 C40 96 52 62 84 22 Z" fill="#ea580c"/>
+    <path d="M84 48 C102 74 110 98 98 118 C90 128 78 128 70 118 C58 98 66 74 84 48 Z" fill="#facc15"/>
+    <path d="M84 74 C94 90 98 104 91 114 C87 120 81 120 77 114 C70 104 74 90 84 74 Z" fill="#fffbeb"/>
+    <g fill="#64748b"><ellipse cx="42" cy="142" rx="16" ry="9"/><ellipse cx="70" cy="148" rx="18" ry="9"/><ellipse cx="102" cy="148" rx="17" ry="9"/><ellipse cx="128" cy="140" rx="15" ry="9"/></g>
+  </g>`;
+  else if (name === 'tenda') inner = `<g transform="translate(26,90) scale(1.12)" filter="url(#pSh)">
+    <ellipse cx="110" cy="126" rx="102" ry="12" fill="#0f172a" opacity="0.25"/>
+    <polygon points="18,122 86,18 154,122" fill="#f59e0b" stroke="#92400e" stroke-width="2.5"/>
+    <polygon points="86,18 154,122 214,104 148,10" fill="#ea580c" stroke="#7c2d12" stroke-width="2.5"/>
+    <polygon points="58,122 86,56 114,122" fill="#1e293b"/>
+    <line x1="86" y1="56" x2="86" y2="122" stroke="#facc15" stroke-width="2.2"/>
+  </g>`;
+  else if (name === 'truk') inner = `<g transform="translate(18,96) scale(1.06)" filter="url(#pSh)">
+    <ellipse cx="124" cy="122" rx="112" ry="10" fill="#0f172a" opacity="0.28"/>
+    <rect x="14" y="28" width="142" height="72" rx="6" fill="#166534" stroke="#14532d" stroke-width="3"/>
+    <rect x="156" y="48" width="76" height="52" rx="8" fill="#dc2626" stroke="#7f1d1d" stroke-width="3"/>
+    <rect x="172" y="56" width="48" height="24" rx="4" fill="#bae6fd"/>
+    <circle cx="58" cy="106" r="20" fill="#1e293b"/><circle cx="58" cy="106" r="9" fill="#94a3b8"/>
+    <circle cx="192" cy="106" r="20" fill="#1e293b"/><circle cx="192" cy="106" r="9" fill="#94a3b8"/>
+  </g>`;
+  else if (name === 'motor') inner = `<g transform="translate(36,96)" filter="url(#pSh)">
+    <circle cx="54" cy="96" r="24" fill="#1e293b"/><circle cx="54" cy="96" r="10" fill="#94a3b8"/>
+    <circle cx="168" cy="96" r="24" fill="#1e293b"/><circle cx="168" cy="96" r="10" fill="#94a3b8"/>
+    <path d="M54 88 L98 48 L150 48 L168 88 Z" fill="#dc2626"/>
+    <line x1="142" y1="22" x2="164" y2="56" stroke="#0f172a" stroke-width="7" stroke-linecap="round"/>
+  </g>`;
+  else if (name === 'gergaji_mesin') inner = `<g transform="translate(26,96) scale(1.12)" filter="url(#pSh)">
+    <ellipse cx="112" cy="108" rx="94" ry="10" fill="#0f172a" opacity="0.24"/>
+    <path d="M98 42 L202 42 C218 42 218 70 202 70 L98 70 Z" fill="url(#pMet)" stroke="#1e293b" stroke-width="2.5"/>
+    <path d="M104 42 L110 38 L116 42 L122 38 L128 42 L134 38 L140 42 L146 38 L152 42 L158 38 L164 42 L170 38 L176 42 L182 38 L188 42 L194 38 L200 42" fill="none" stroke="#0f172a" stroke-width="2"/>
+    <line x1="114" y1="56" x2="196" y2="56" stroke="#334155" stroke-width="3" stroke-linecap="round"/>
+    <path d="M22 30 L84 26 L104 38 L104 78 L88 86 L24 84 L18 70 Z" fill="url(#pOrg)" stroke="#7c2d12" stroke-width="2.5"/>
+    <g stroke="#1e293b" stroke-width="3" stroke-linecap="round"><line x1="38" y1="42" x2="66" y2="42"/><line x1="38" y1="50" x2="66" y2="50"/><line x1="38" y1="58" x2="66" y2="58"/></g>
+    <path d="M74 28 L72 10 L102 10 L106 34" fill="none" stroke="#0f172a" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M22 44 L4 44 L4 78 L24 78" fill="none" stroke="#0f172a" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>`;
+  else if (name === 'pohon_tumbang') inner = `<g transform="translate(26,90) scale(1.2)" filter="url(#pSh)">
+    <ellipse cx="108" cy="118" rx="98" ry="12" fill="#0f172a" opacity="0.25"/>
+    <rect x="16" y="76" width="160" height="36" rx="18" fill="url(#pwD)"/>
+    <ellipse cx="164" cy="94" rx="13" ry="18" fill="#e6dcc5" stroke="#4e342e" stroke-width="3"/>
+    <rect x="34" y="54" width="160" height="36" rx="18" fill="url(#pwL)"/>
+    <ellipse cx="182" cy="72" rx="13" ry="18" fill="#f5efe0" stroke="#5d4037" stroke-width="3"/>
+    <rect x="26" y="28" width="156" height="36" rx="18" fill="url(#pwL)"/>
+    <ellipse cx="170" cy="46" rx="13" ry="18" fill="#fdf6e3" stroke="#5d4037" stroke-width="3"/>
+  </g>`;
+  else if (name === 'pohon_pinus') inner = `<g transform="translate(82,36) scale(1.2)" filter="url(#pSh)"><rect x="48" y="135" width="24" height="55" fill="url(#pwD)"/><polygon points="60,65 110,145 60,158" fill="#14532d"/><polygon points="60,65 10,145 60,158" fill="#166534"/><polygon points="60,30 102,102 60,115" fill="#166534"/><polygon points="60,30 18,102 60,115" fill="#15803d"/><polygon points="60,0 92,62 60,72" fill="#15803d"/><polygon points="60,0 28,62 60,72" fill="#22c55e"/></g>`;
+  else if (name === 'pohon_blok') inner = `<g transform="translate(82,42) scale(1.2)" filter="url(#pSh)"><rect x="46" y="110" width="28" height="65" fill="url(#pwD)"/><polygon points="60,0 112,28 60,56 8,28" fill="url(#pLf)"/><polygon points="8,28 60,56 60,114 8,86" fill="#22c55e"/><polygon points="60,56 112,28 112,86 60,114" fill="#15803d"/></g>`;
+  else if (name === 'batu') inner = `<g transform="translate(56,112) scale(1.4)" filter="url(#pSh)"><polygon points="0,70 30,25 75,18 110,48 95,78 18,82" fill="url(#pRk)"/><polygon points="30,25 75,18 65,52 18,58" fill="#e2e8f0"/><polygon points="65,52 110,48 95,78 58,76" fill="#475569"/><path d="M32 25 Q54 18 76 22 Q60 32 36 32 Z" fill="#4d7c0f" opacity="0.85"/></g>`;
+  else if (name === 'bibit') inner = `<g transform="translate(86,90) scale(1.6)" filter="url(#pSh)"><polygon points="18,48 62,48 56,92 24,92" fill="#1e293b"/><ellipse cx="40" cy="48" rx="22" ry="6" fill="#4e342e"/><path d="M40 48 L40 16" stroke="#4d7c0f" stroke-width="4" stroke-linecap="round"/><path d="M40 28 C20 20 14 8 30 6 C36 6 40 16 40 28 Z" fill="#84cc16"/><path d="M40 22 C58 14 66 2 50 0 C44 0 40 10 40 22 Z" fill="#65a30d"/></g>`;
+  else if (name === 'papan_lindung') inner = `<g transform="translate(52,66) scale(1.25)" filter="url(#pSh)"><rect x="68" y="88" width="20" height="72" rx="3" fill="url(#pwD)"/><polygon points="-4,18 78,2 160,18 152,28 4,28" fill="#3e2723"/><rect x="4" y="24" width="148" height="78" rx="6" fill="url(#pwL)" stroke="#3e2723" stroke-width="3.5"/><text x="78" y="58" font-family="sans-serif" font-size="20" font-weight="900" fill="#fffde7" text-anchor="middle">HUTAN</text><text x="78" y="84" font-family="sans-serif" font-size="18" font-weight="900" fill="#fde047" text-anchor="middle">LINDUNG</text></g>`;
+  else if (name === 'semak') inner = `<g transform="translate(52,130) scale(1.45)" filter="url(#pSh)"><g fill="#166534"><circle cx="32" cy="48" r="28"/><circle cx="68" cy="42" r="34"/><circle cx="106" cy="50" r="26"/></g><g fill="#4ade80"><circle cx="30" cy="40" r="16"/><circle cx="66" cy="32" r="20"/><circle cx="104" cy="42" r="14"/></g></g>`;
+  else if (name === 'peti' || name === 'brankas') inner = `<g filter="url(#pSh)"><rect x="66" y="138" width="168" height="122" rx="12" fill="${name==='brankas'?'#475569':'#b45309'}" stroke="#1e293b" stroke-width="4"/><circle cx="150" cy="198" r="22" fill="#facc15" stroke="#78350f" stroke-width="4"/></g>`;
+  else if (name === 'drone' || name === 'helikopter') inner = `<g filter="url(#pSh)"><ellipse cx="150" cy="148" rx="${name==='helikopter'?70:44}" ry="${name==='helikopter'?34:18}" fill="${name==='helikopter'?'#166534':'#334155'}"/><line x1="70" y1="106" x2="230" y2="106" stroke="#0f172a" stroke-width="7" stroke-linecap="round"/><circle cx="150" cy="150" r="10" fill="#38bdf8"/></g>`;
+  else if (name === 'komputer') inner = `<g filter="url(#pSh)"><rect x="64" y="106" width="172" height="114" rx="10" fill="#1e293b"/><rect x="78" y="120" width="144" height="86" fill="#0ea5e9"/><rect x="132" y="220" width="36" height="24" fill="#475569"/><rect x="98" y="244" width="104" height="16" rx="6" fill="#334155"/></g>`;
+  else if (name === 'uang') inner = `<g filter="url(#pSh)"><rect x="66" y="160" width="168" height="86" rx="10" fill="#16a34a" stroke="#14532d" stroke-width="4"/><circle cx="150" cy="203" r="22" fill="#fde047"/></g>`;
+  else if (name === 'bom') inner = `<g filter="url(#pSh)"><circle cx="150" cy="186" r="58" fill="#1e293b"/><path d="M168 128 Q194 90 222 106" fill="none" stroke="#78350f" stroke-width="7"/><circle cx="226" cy="108" r="14" fill="#f97316"/></g>`;
+  else if ((customAssets.prop || {})[name]) inner = customAssets.prop[name];
+  else inner = `<g filter="url(#pSh)"><rect x="86" y="142" width="128" height="106" rx="16" fill="#f59e0b"/><text x="150" y="204" text-anchor="middle" font-size="24" font-weight="900" fill="#0f172a">${name.slice(0,8)}</text></g>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300" viewBox="0 0 300 300">${defs}${inner}</svg>`;
+}
+
+const propTexCache = new Map();
+function getPropTexture(name) {
+  if (propTexCache.has(name)) return propTexCache.get(name);
+  const cv = document.createElement('canvas'); cv.width = 300; cv.height = 300;
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  tex.userData = { ready: false };
+  const img = new Image();
+  img.onload = () => {
+    cv.getContext('2d').drawImage(img, 0, 0);
+    tex.userData.ready = true;
+    tex.needsUpdate = true;
+    if (!state.playing) renderAtTime(state.playT);
+  };
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(makePropSvg(name));
+  propTexCache.set(name, tex); return tex;
+}
+
+const bgTexCache = new Map();
+function makeWorldBgSvg(kind, waktu, styleHint='modern') {
+  const isNight = waktu === 'malam', isDusk = waktu === 'senja';
+  const sky0 = isNight ? '#0b132b' : isDusk ? '#ea580c' : (styleHint==='roblox' ? '#4fc3f7' : '#4aa3df');
+  const sky1 = isNight ? '#1c2541' : isDusk ? '#fb923c' : (styleHint==='roblox' ? '#b3e5fc' : '#9ad0ec');
+  const sky2 = isNight ? '#283655' : isDusk ? '#fde68a' : (styleHint==='roblox' ? '#e8f5e9' : '#e3f4e8');
+  const fogCol = isNight ? '#1c2541' : isDusk ? '#fed7aa' : (styleHint==='roblox' ? '#e8f5e9' : '#e3f4e8');
+  const rayCol = isNight ? '#93c5fd' : isDusk ? '#ffedd5' : '#fffde7';
+  const winGlow = isNight ? '#fde047' : '#81d4fa';
+  const g0 = isNight ? '#1f3a2e' : isDusk ? '#658129' : (styleHint==='roblox' ? '#7cb342' : '#8bc34a');
+  const g1 = isNight ? '#14261e' : isDusk ? '#3f5a18' : '#689f38';
+  const g2 = isNight ? '#0b1712' : isDusk ? '#24360d' : (styleHint==='roblox' ? '#33691e' : '#2e5a1c');
+
+  if (kind === 'hutan' && styleHint === 'roblox') {
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720">
+      <defs>
+        <linearGradient id="sky" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="${sky0}"/><stop offset="55%" stop-color="${sky1}"/><stop offset="100%" stop-color="${sky2}"/></linearGradient>
+        <linearGradient id="mist" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="${fogCol}" stop-opacity="0"/><stop offset="100%" stop-color="${fogCol}" stop-opacity="0.72"/></linearGradient>
+        <linearGradient id="sunRay" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="${rayCol}" stop-opacity="0.34"/><stop offset="100%" stop-color="${rayCol}" stop-opacity="0"/></linearGradient>
+        <linearGradient id="dirtPath" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="#d7ccc8"/><stop offset="100%" stop-color="#8d6e63"/></linearGradient>
+        <linearGradient id="grassGround" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="${g0}"/><stop offset="100%" stop-color="${g2}"/></linearGradient>
+        <linearGradient id="woodWall" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="#a1887f"/><stop offset="100%" stop-color="#6d4c41"/></linearGradient>
+        <filter id="softBlur" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="2.5"/></filter>
+      </defs>
+      <rect width="1280" height="720" fill="url(#sky)"/>
+      <g fill="#ffffff" opacity="${isNight?'0.18':'0.78'}">
+        <rect x="140" y="65" width="220" height="44" rx="22"/><circle cx="205" cy="65" r="32"/><circle cx="260" cy="58" r="38"/>
+        <rect x="860" y="85" width="250" height="46" rx="23"/><circle cx="940" cy="85" r="34"/><circle cx="1010" cy="76" r="40"/>
+      </g>
+      <g filter="url(#softBlur)">
+        <path d="M0,420 Q320,310 640,390 Q960,290 1280,380 L1280,720 L0,720 Z" fill="${isNight?'#1f3a2c':'#81c784'}"/>
+        <g fill="${isNight?'#1a2f26':'#4e6e58'}" opacity="0.65">
+          <rect x="120" y="180" width="28" height="260"/><rect x="60" y="90" width="148" height="105" rx="8"/>
+          <rect x="330" y="210" width="24" height="220"/><rect x="275" y="130" width="134" height="92" rx="8"/>
+          <rect x="620" y="195" width="26" height="230"/><rect x="565" y="115" width="136" height="96" rx="8"/>
+          <rect x="920" y="170" width="30" height="250"/><rect x="855" y="85" width="160" height="108" rx="8"/>
+        </g>
+        <rect x="0" y="250" width="1280" height="260" fill="url(#mist)"/>
+      </g>
+      <polygon points="180,0 420,0 780,720 460,720" fill="url(#sunRay)"/>
+      <polygon points="520,0 710,0 1080,720 820,720" fill="url(#sunRay)"/>
+      <rect x="0" y="455" width="1280" height="265" fill="url(#grassGround)"/>
+      <polygon points="480,455 800,455 1040,720 240,720" fill="url(#dirtPath)"/>
+      <g>
+        <polygon points="845,515 1280,515 1280,570 810,555" fill="#1b5e20" opacity="0.32"/>
+        <rect x="880" y="290" width="400" height="230" fill="url(#woodWall)" stroke="#4e342e" stroke-width="4"/>
+        <g stroke="#5d4037" stroke-width="3" opacity="0.7"><line x1="880" y1="335" x2="1280" y2="335"/><line x1="880" y1="380" x2="1280" y2="380"/><line x1="880" y1="425" x2="1280" y2="425"/><line x1="880" y1="470" x2="1280" y2="470"/></g>
+        <rect x="945" y="345" width="95" height="90" rx="4" fill="${winGlow}" stroke="#3e2723" stroke-width="6"/>
+        <line x1="992" y1="345" x2="992" y2="435" stroke="#3e2723" stroke-width="5"/><line x1="945" y1="390" x2="1040" y2="390" stroke="#3e2723" stroke-width="5"/>
+        <polygon points="955,355 985,355 955,395" fill="#ffffff" opacity="0.45"/>
+        <rect x="1105" y="340" width="115" height="180" rx="4" fill="#5d4037" stroke="#3e2723" stroke-width="5"/><circle cx="1128" cy="435" r="7" fill="#ffd54f" stroke="#3e2723" stroke-width="2"/>
+        <polygon points="820,305 1070,130 1280,270 1280,305" fill="#4e342e" stroke="#2d1d19" stroke-width="5"/>
+        <polygon points="820,305 1070,130 1070,175 845,320" fill="#6d4c41"/>
+        <rect x="1085" y="518" width="155" height="16" fill="#795548" stroke="#3e2723" stroke-width="3"/><rect x="1070" y="534" width="185" height="16" fill="#5d4037" stroke="#3e2723" stroke-width="3"/>
+      </g>
+      <g>
+        <ellipse cx="265" cy="575" rx="58" ry="12" fill="#1b5e20" opacity="0.35"/>
+        <rect x="252" y="365" width="26" height="212" rx="4" fill="#5d4037" stroke="#3e2723" stroke-width="4"/>
+        <g transform="rotate(-3 265 415)">
+          <rect x="135" y="355" width="260" height="106" rx="8" fill="#8d6e63" stroke="#3e2723" stroke-width="5"/>
+          <line x1="145" y1="392" x2="385" y2="392" stroke="#6d4c41" stroke-width="3"/><line x1="145" y1="428" x2="385" y2="428" stroke="#6d4c41" stroke-width="3"/>
+          <text x="265" y="400" font-family="sans-serif" font-size="30" font-weight="900" fill="#fffde7" text-anchor="middle" letter-spacing="1.5">POS</text>
+          <text x="265" y="438" font-family="sans-serif" font-size="27" font-weight="900" fill="#fffde7" text-anchor="middle" letter-spacing="1">KEHUTANAN</text>
+          <circle cx="155" cy="374" r="5" fill="#424242"/><circle cx="375" cy="374" r="5" fill="#424242"/><circle cx="155" cy="442" r="5" fill="#424242"/><circle cx="375" cy="442" r="5" fill="#424242"/>
+        </g>
+      </g>
+      <g>
+        <rect x="-25" y="0" width="145" height="585" fill="#5d4037" stroke="#3e2723" stroke-width="5"/><rect x="12" y="0" width="42" height="585" fill="#6d4c41" opacity="0.5"/>
+        <polygon points="105,130 290,70 300,105 115,175" fill="#5d4037" stroke="#3e2723" stroke-width="4"/>
+        <rect x="-20" y="-20" width="430" height="145" rx="14" fill="#2e7d32" stroke="#1b5e20" stroke-width="5"/><rect x="40" y="15" width="320" height="90" rx="12" fill="#43a047"/><rect x="90" y="-10" width="210" height="75" rx="10" fill="#66bb6a"/>
+      </g>
+      <g>
+        <g fill="#2e7d32" stroke="#1b5e20" stroke-width="4"><circle cx="70" cy="675" r="85"/><circle cx="170" cy="705" r="70"/><circle cx="-10" cy="610" r="68"/></g>
+        <g fill="#4caf50"><circle cx="65" cy="645" r="45"/><circle cx="160" cy="680" r="35"/></g>
+        <g fill="#2e7d32" stroke="#1b5e20" stroke-width="4"><circle cx="1210" cy="680" r="90"/><circle cx="1095" cy="710" r="68"/></g>
+        <g fill="#4caf50"><circle cx="1205" cy="650" r="48"/><circle cx="1100" cy="685" r="36"/></g>
+      </g>
+    </svg>`;
+  }
+
+  if (kind === 'hutan' || kind === 'lapangan') {
+    const showCabin = (kind === 'hutan');
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720">
+      <defs>
+        <linearGradient id="sky" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="${sky0}"/><stop offset="50%" stop-color="${sky1}"/><stop offset="100%" stop-color="${sky2}"/></linearGradient>
+        <linearGradient id="fog" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="${fogCol}" stop-opacity="0"/><stop offset="100%" stop-color="${fogCol}" stop-opacity="0.78"/></linearGradient>
+        <linearGradient id="sunRay" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="${rayCol}" stop-opacity="0.34"/><stop offset="100%" stop-color="${rayCol}" stop-opacity="0"/></linearGradient>
+        <linearGradient id="groundGrad" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="${g0}"/><stop offset="45%" stop-color="${g1}"/><stop offset="100%" stop-color="${g2}"/></linearGradient>
+        <linearGradient id="pathGrad" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="#d7ccc8"/><stop offset="60%" stop-color="#a1887f"/><stop offset="100%" stop-color="#6d4c41"/></linearGradient>
+        <linearGradient id="riverGrad" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="${isNight?'#1d4ed8':'#81d4fa'}"/><stop offset="100%" stop-color="${isNight?'#0f172a':'#0288d1'}"/></linearGradient>
+        <linearGradient id="roofMetal" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#90a4ae"/><stop offset="100%" stop-color="#455a64"/></linearGradient>
+        <filter id="dofFar" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="3.5"/></filter>
+        <filter id="dofMid" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="1.5"/></filter>
+      </defs>
+      <rect width="1280" height="720" fill="url(#sky)"/>
+      <g fill="#ffffff" opacity="${isNight?'0.15':'0.88'}">
+        <polygon points="160,110 210,75 280,68 345,88 365,118 295,126 185,126"/>
+        <polygon points="880,95 940,58 1020,52 1090,74 1110,104 1035,114 910,114"/>
+      </g>
+      <polygon points="80,0 320,0 740,720 340,720" fill="url(#sunRay)"/>
+      <polygon points="440,0 620,0 980,720 740,720" fill="url(#sunRay)"/>
+      <g filter="url(#dofFar)">
+        <polygon points="0,340 240,185 480,310 740,165 1020,295 1280,195 1280,460 0,460" fill="${isNight?'#26384d':'#7fa88e'}"/>
+        <path d="M0,360 Q280,265 560,345 Q840,255 1120,335 Q1210,315 1280,330 L1280,480 L0,480 Z" fill="${isNight?'#1b3529':'#5e8c68'}"/>
+        <rect x="0" y="210" width="1280" height="230" fill="url(#fog)"/>
+      </g>
+      <g filter="url(#dofMid)">
+        <g fill="${isNight?'#1a3326':'#426b49'}">
+          <rect x="95" y="215" width="22" height="175"/><polygon points="106,130 162,210 50,210"/>
+          <rect x="290" y="235" width="18" height="155"/><polygon points="299,160 348,230 250,230"/>
+          <rect x="520" y="245" width="16" height="145"/><polygon points="528,175 572,240 484,240"/>
+          <rect x="740" y="230" width="20" height="160"/><polygon points="750,150 802,225 698,225"/>
+          <rect x="1080" y="205" width="24" height="185"/><polygon points="1092,120 1152,200 1032,200"/>
+        </g>
+        <g transform="translate(215,195)">
+          <line x1="12" y1="165" x2="26" y2="55" stroke="#5d4037" stroke-width="5"/><line x1="68" y1="165" x2="54" y2="55" stroke="#4e342e" stroke-width="5"/>
+          <line x1="20" y1="125" x2="60" y2="100" stroke="#795548" stroke-width="2.5"/><line x1="20" y1="100" x2="60" y2="125" stroke="#795548" stroke-width="2.5"/>
+          <rect x="14" y="50" width="52" height="10" fill="#8d6e63"/><polygon points="6,36 40,12 74,36" fill="#6d4c41"/>
+        </g>
+        <rect x="0" y="290" width="1280" height="150" fill="url(#fog)"/>
+      </g>
+      <rect x="0" y="395" width="1280" height="325" fill="url(#groundGrad)"/>
+      <path d="M510,395 L560,395 Q420,475 310,550 Q210,625 90,720 L0,720 L0,640 Q150,555 270,485 Q410,425 510,395 Z" fill="url(#riverGrad)" opacity="0.9"/>
+      <polygon points="560,395 720,395 960,720 340,720" fill="url(#pathGrad)"/>
+      ${showCabin ? `<g transform="translate(765,245)">
+        <polygon points="35,235 450,235 495,285 0,265" fill="#1b3a12" opacity="0.38"/>
+        <polygon points="40,105 275,105 275,245 40,245" fill="#a1887f" stroke="#4e342e" stroke-width="3"/>
+        <polygon points="275,105 400,75 400,215 275,245" fill="#6d4c41" stroke="#3e2723" stroke-width="3"/>
+        <rect x="85" y="135" width="58" height="110" rx="3" fill="#4e342e" stroke="#3e2723" stroke-width="2.5"/><circle cx="132" cy="195" r="4" fill="#ffd54f"/>
+        <rect x="175" y="135" width="66" height="62" rx="3" fill="${winGlow}" stroke="#3e2723" stroke-width="4"/><line x1="208" y1="135" x2="208" y2="197" stroke="#3e2723" stroke-width="3"/>
+        <polygon points="10,115 158,20 305,115" fill="url(#roofMetal)" stroke="#263238" stroke-width="3"/>
+        <polygon points="158,20 305,115 425,85 280,-5" fill="#546e7a" stroke="#263238" stroke-width="3"/>
+        <polygon points="215,52 290,34 328,60 253,78" fill="#1565c0" stroke="#e0e0e0" stroke-width="2.5"/>
+        <line x1="15" y1="10" x2="15" y2="248" stroke="#424242" stroke-width="4"/>
+        <polygon points="15,14 78,24 78,44 15,34" fill="#d32f2f"/><polygon points="15,34 78,44 78,64 15,54" fill="#ffffff"/>
+        <g transform="translate(-55,195)">
+          <rect x="48" y="34" width="10" height="44" fill="#4e342e"/>
+          <rect x="0" y="0" width="106" height="42" rx="4" fill="#6d4c41" stroke="#3e2723" stroke-width="2.5"/>
+          <text x="53" y="18" font-family="sans-serif" font-size="11" font-weight="900" fill="#fffde7" text-anchor="middle">POS</text>
+          <text x="53" y="33" font-family="sans-serif" font-size="9.5" font-weight="900" fill="#fffde7" text-anchor="middle">KEHUTANAN</text>
+        </g>
+      </g>` : ''}
+      <rect x="-25" y="0" width="115" height="620" fill="#4e342e"/><rect x="20" y="0" width="38" height="620" fill="#6d4c41" opacity="0.55"/>
+      <polygon points="75,90 295,25 310,60 85,135" fill="#4e342e"/>
+      <g fill="#2e5a1c"><circle cx="80" cy="10" r="110"/><circle cx="220" cy="-10" r="95"/><circle cx="340" cy="15" r="75"/></g>
+      <g fill="#437a2b"><circle cx="65" cy="25" r="68"/><circle cx="205" cy="10" r="55"/></g>
+      <g fill="#1b3a12"><circle cx="60" cy="690" r="95"/><circle cx="175" cy="720" r="80"/><circle cx="1220" cy="690" r="105"/><circle cx="1090" cy="720" r="82"/></g>
+      <g fill="#33691e"><circle cx="55" cy="660" r="55"/><circle cx="165" cy="695" r="45"/><circle cx="1215" cy="655" r="58"/><circle cx="1095" cy="692" r="48"/></g>
+    </svg>`;
+  }
+
+  // kota / ruang_kontrol / luar_angkasa
+  if (kind === 'kota') {
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720">
+      <defs><linearGradient id="sky" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="${sky0}"/><stop offset="65%" stop-color="${sky1}"/><stop offset="100%" stop-color="${sky2}"/></linearGradient></defs>
+      <rect width="1280" height="720" fill="url(#sky)"/>
+      <g fill="${isNight?'#1e293b':'#475569'}" opacity="0.8">
+        <rect x="40" y="180" width="140" height="360"/><rect x="200" y="110" width="170" height="430"/><rect x="410" y="210" width="130" height="330"/>
+        <rect x="640" y="140" width="160" height="400"/><rect x="840" y="90" width="190" height="450"/><rect x="1060" y="190" width="170" height="350"/>
+      </g>
+      <g fill="${isNight?'#fde047':'#bae6fd'}" opacity="0.72">
+        <rect x="230" y="150" width="24" height="32"/><rect x="275" y="150" width="24" height="32"/><rect x="320" y="150" width="24" height="32"/>
+        <rect x="880" y="140" width="28" height="34"/><rect x="930" y="140" width="28" height="34"/><rect x="980" y="140" width="28" height="34"/>
+      </g>
+      <rect x="0" y="470" width="1280" height="250" fill="#1e293b"/><rect x="0" y="540" width="1280" height="12" fill="#f8fafc" opacity="0.4"/>
+    </svg>`;
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720">
+    <defs><linearGradient id="sky" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="${kind==='luar_angkasa'?'#020617':'#0f172a'}"/><stop offset="100%" stop-color="${kind==='luar_angkasa'?'#1e1b4b':'#1e293b'}"/></linearGradient></defs>
+    <rect width="1280" height="720" fill="url(#sky)"/>
+    <circle cx="960" cy="210" r="110" fill="${kind==='luar_angkasa'?'#f59e0b':'#0ea5e9'}" opacity="0.35"/>
+    <rect x="180" y="120" width="920" height="320" rx="16" fill="#0b1220" stroke="#38bdf8" stroke-width="5" opacity="${kind==='ruang_kontrol'?'0.9':'0'}"/>
+  </svg>`;
+}
+
+function getWorldBgTexture(kind, waktu, styleHint='modern') {
+  const key = `${kind}|${waktu}|${styleHint}`;
+  if (bgTexCache.has(key)) return bgTexCache.get(key);
+  const cv = document.createElement('canvas'); cv.width = 1280; cv.height = 720;
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  const img = new Image();
+  img.onload = () => { cv.getContext('2d').drawImage(img, 0, 0); tex.needsUpdate = true; };
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(makeWorldBgSvg(kind, waktu, styleHint));
+  bgTexCache.set(key, tex); return tex;
+}
+
+// ---------- THREE.JS SCENE (4 DUNIA STYLIZED + LIGHTING + VFX) ----------
+let R, scene3d, cam, worldGroup, charMeshes = {}, propMesh = null, particles, sunLight, hemiLight, captionCv, captionCtx, outCv, outCtx;
+
+// ---------- PROCEDURAL 3D TEXTURES (Tajam & Detail, 0-Aset Eksternal) ----------
+const _wtCache = {};
+function makeProcTex(kind) {
+  if (_wtCache[kind]) return _wtCache[kind];
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 256;
+  const g = cv.getContext('2d');
+  if (kind === 'grass' || kind === 'forest') {
+    g.fillStyle = kind === 'forest' ? '#265322' : '#3fb950'; g.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 420; i++) {
+      const x = (i * 73) % 256, y = (i * 137) % 256;
+      g.fillStyle = i % 2 ? (kind === 'forest' ? '#1c4119' : '#2ea043') : (kind === 'forest' ? '#366f2f' : '#56d364');
+      g.fillRect(x, y, 4, 12);
+    }
+  } else if (kind === 'asphalt') {
+    g.fillStyle = '#262f3d'; g.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 500; i++) {
+      g.fillStyle = i % 2 ? '#1f2937' : '#374151';
+      g.fillRect((i * 59) % 256, (i * 97) % 256, 3, 3);
+    }
+    g.fillStyle = '#f8fafc'; g.fillRect(122, 0, 12, 96); g.fillRect(122, 140, 12, 96);
+  } else if (kind === 'tiles') {
+    g.fillStyle = '#334155'; g.fillRect(0, 0, 256, 256);
+    g.strokeStyle = '#475569'; g.lineWidth = 4;
+    for (let i = 0; i <= 256; i += 64) {
+      g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 256); g.stroke();
+      g.beginPath(); g.moveTo(0, i); g.lineTo(256, i); g.stroke();
+    }
+  } else if (kind === 'windows') {
+    g.fillStyle = '#1e293b'; g.fillRect(0, 0, 256, 256);
+    for (let y = 16; y < 248; y += 36) for (let x = 18; x < 240; x += 38) {
+      g.fillStyle = ((x * 3 + y * 5) % 7 === 0) ? '#334155' : (((x + y) % 3 === 0) ? '#fde68a' : '#7dd3fc');
+      g.fillRect(x, y, 22, 20);
+    }
+  } else if (kind === 'wood') {
+    g.fillStyle = '#92400e'; g.fillRect(0, 0, 256, 256);
+    for (let y = 0; y < 256; y += 32) {
+      g.fillStyle = y % 64 ? '#78350f' : '#b45309'; g.fillRect(0, y, 256, 30);
+      g.fillStyle = '#451a03'; g.fillRect(0, y + 30, 256, 2);
+    }
+  } else if (kind === 'screen') {
+    g.fillStyle = '#0c192c'; g.fillRect(0, 0, 256, 256);
+    g.strokeStyle = '#38bdf8'; g.lineWidth = 6; g.strokeRect(10, 10, 236, 236);
+    g.fillStyle = '#22c55e'; g.font = 'bold 48px system-ui, sans-serif'; g.textAlign = 'center'; g.fillText('GO / OK', 128, 118);
+    g.fillStyle = '#38bdf8'; g.fillRect(36, 152, 184, 14); g.fillRect(36, 182, 130, 14);
+  } else {
+    g.fillStyle = '#7c5333'; g.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 320; i++) {
+      g.fillStyle = i % 2 ? '#5c3a21' : '#9a6b44';
+      g.fillRect((i * 83) % 256, (i * 47) % 256, 5, 5);
+    }
+  }
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(kind === 'windows' || kind === 'screen' ? 1 : 6, kind === 'windows' || kind === 'screen' ? 1 : 6);
+  _wtCache[kind] = t;
+  return t;
+}
+
+function initThree() {
+  outCv = $('c2dCanvas'); outCtx = outCv.getContext('2d');
+  captionCv = document.createElement('canvas');
+  R = new THREE.WebGLRenderer({ antialias:true, preserveDrawingBuffer:true });
+  R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFShadowMap;
+  R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 1.16;
+  R.setSize(outCv.width, outCv.height, false);
+  scene3d = new THREE.Scene();
+  scene3d.fog = new THREE.FogExp2('#87ceeb', 0.022);
+  cam = new THREE.PerspectiveCamera(40, outCv.width / outCv.height, 0.1, 200);
+  sunLight = new THREE.DirectionalLight('#fff7ed', 2.25);
+  sunLight.position.set(6, 11, 7); sunLight.castShadow = true;
+  sunLight.shadow.mapSize.set(2048, 2048);
+  sunLight.shadow.bias = -0.0005;
+  Object.assign(sunLight.shadow.camera, { left:-10, right:10, top:10, bottom:-6, near:1, far:35 });
+  const rimLight = new THREE.DirectionalLight('#bae6fd', 1.1);
+  rimLight.position.set(-5, 6, -6);
+  hemiLight = new THREE.HemisphereLight('#c8e8ff', '#374151', 1.15);
+  scene3d.add(sunLight, rimLight, hemiLight);
+  worldGroup = new THREE.Group(); scene3d.add(worldGroup);
+
+  // Partikel VFX ringan (deterministik dari t)
+  const pg = new THREE.BufferGeometry();
+  const pos = new Float32Array(120 * 3);
+  for (let i = 0; i < 120; i++) { pos[i*3] = Math.sin(i*12.7)*7; pos[i*3+1] = ((i*0.37)%5)+0.3; pos[i*3+2] = Math.cos(i*9.3)*6-2; }
+  pg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  particles = new THREE.Points(pg, new THREE.PointsMaterial({ color:'#fde047', size:0.12, transparent:true, opacity:0.85 }));
+  scene3d.add(particles);
+  buildWorld('lapangan', 'siang');
+  rebuildCharMeshes();
+}
+
+function applyLighting(waktu) {
+  if (waktu === 'malam') { scene3d.background = new THREE.Color('#090f24'); scene3d.fog.color.set('#090f24'); sunLight.color.set('#93c5fd'); sunLight.intensity = 1.2; hemiLight.intensity = 0.65; }
+  else if (waktu === 'senja') { scene3d.background = new THREE.Color('#ea580c'); scene3d.fog.color.set('#fb923c'); sunLight.color.set('#fed7aa'); sunLight.intensity = 1.85; hemiLight.intensity = 0.92; }
+  else { scene3d.background = new THREE.Color('#5ca8f5'); scene3d.fog.color.set('#93c5fd'); sunLight.color.set('#fff7ed'); sunLight.intensity = 2.25; hemiLight.intensity = 1.15; }
+}
+
+function buildWorld(kind, waktu) {
+  while (worldGroup.children.length) worldGroup.remove(worldGroup.children[0]);
+  applyLighting(waktu);
+  const styleHint = (state.chars.some(c => c.style === 'roblox') && !state.chars.some(c => (c.style||'modern') === 'modern')) ? 'roblox' : ((state.chars[0] && state.chars[0].style === 'roblox') ? 'roblox' : 'modern');
+  const bgPlane = new THREE.Mesh(
+    new THREE.PlaneGeometry(118, 66.4),
+    new THREE.MeshBasicMaterial({ map: getWorldBgTexture(kind, waktu, styleHint), fog: false, depthWrite: false, transparent: true, opacity: 0.94 })
+  );
+  bgPlane.position.set(0, 22.0, -48);
+  bgPlane.renderOrder = -10;
+  worldGroup.add(bgPlane);
+  const cw = (customAssets.world || {})[kind];
+  if (cw) {
+    scene3d.background = new THREE.Color(waktu==='malam'?(cw.skyNight||'#0b1026'):waktu==='senja'?(cw.skyDusk||'#ea580c'):(cw.skyDay||'#60a5fa'));
+    scene3d.fog.color.copy(scene3d.background);
+    const fl = new THREE.Mesh(new THREE.PlaneGeometry(46, 46), new THREE.MeshStandardMaterial({ color: cw.floorColor || '#64748b', map: makeProcTex('tiles'), roughness: 0.85 }));
+    fl.rotation.x = -Math.PI/2; fl.receiveShadow = true; worldGroup.add(fl);
+    for (const pr of (cw.props || [])) {
+      const sz = pr.size || [1,1,1], ps = pr.pos || [0,0.5,-4];
+      const geo = pr.type==='cylinder' ? new THREE.CylinderGeometry(sz[0], sz[1]||sz[0], sz[2]||1.5, 16)
+        : pr.type==='cone' ? new THREE.ConeGeometry(sz[0], sz[1]||2, 14)
+        : pr.type==='sphere' ? new THREE.SphereGeometry(sz[0], 18, 12)
+        : new THREE.BoxGeometry(sz[0], sz[1]||1, sz[2]||1);
+      const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: pr.color || '#64748b', roughness: 0.72, metalness: 0.08 }));
+      m.position.set(ps[0], ps[1], ps[2]); m.castShadow = true; m.receiveShadow = true;
+      worldGroup.add(m);
+    }
+    return;
+  }
+  const fl_geo_w = 120;
+  const texKind = kind==='hutan'?'forest':kind==='lapangan'?'grass':kind==='kota'?'asphalt':'tiles';
+  const floor = new THREE.Mesh(
+    new THREE.PlaneGeometry(fl_geo_w, fl_geo_w),
+    new THREE.MeshStandardMaterial({ map: makeProcTex(texKind), color: kind==='luar_angkasa'?'#1e293b':'#ffffff', roughness:0.86 })
+  );
+  floor.rotation.x = -Math.PI/2; floor.receiveShadow = true; worldGroup.add(floor);
+
+  if (kind === 'hutan') {
+    const path = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.05, 22), new THREE.MeshStandardMaterial({ map: makeProcTex('dirt'), roughness:0.96 }));
+    path.position.set(0, 0.025, -2.5); path.receiveShadow = true; worldGroup.add(path);
+    const trees = [[-4.8,-4.0,1.25],[-2.9,-5.8,1.5],[2.9,-5.6,1.4],[5.0,-3.8,1.2],[-5.8,-1.5,1.1],[5.6,-1.8,1.15],[-1.2,-7.4,1.6],[1.3,-7.8,1.5]];
+    for (const [x, z, s] of trees) {
+      const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.2*s,0.32*s,2.4*s,12), new THREE.MeshStandardMaterial({ map: makeProcTex('wood'), roughness:0.9 }));
+      tr.position.set(x, 1.2*s, z); tr.castShadow = true; worldGroup.add(tr);
+      for (let tier = 0; tier < 3; tier++) {
+        const lf = new THREE.Mesh(new THREE.ConeGeometry((1.45 - tier*0.32)*s, (1.8 - tier*0.25)*s, 12), new THREE.MeshStandardMaterial({ color: tier===0?'#14532d':tier===1?'#166534':'#15803d', roughness:0.82 }));
+        lf.position.set(x, (2.3 + tier*0.9)*s, z); lf.castShadow = true; worldGroup.add(lf);
+      }
+    }
+    const logWood = new THREE.Mesh(new THREE.CylinderGeometry(0.32,0.35,2.5,16), new THREE.MeshStandardMaterial({ map: makeProcTex('wood'), roughness:0.88 }));
+    logWood.rotation.z = Math.PI/2; logWood.position.set(0.2, 0.32, -2.7); logWood.castShadow = true; worldGroup.add(logWood);
+    for (const [x, z, r] of [[-2.4,-2.4,0.58],[2.6,-2.5,0.52],[-3.8,-0.8,0.48],[3.8,-0.9,0.54]]) {
+      const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 1), new THREE.MeshStandardMaterial({ color:'#15803d', roughness:0.86 }));
+      bush.position.set(x, r*0.65, z); bush.castShadow = true; worldGroup.add(bush);
+    }
+  } else if (kind === 'lapangan') {
+    for (let i=-3;i<=3;i++) {
+      const cg = new THREE.Group();
+      const c1 = new THREE.Mesh(new THREE.BoxGeometry(1.9,0.6,1.0), new THREE.MeshStandardMaterial({ color:'#ffffff', roughness:0.95 }));
+      const c2 = new THREE.Mesh(new THREE.BoxGeometry(1.1,0.55,0.85), new THREE.MeshStandardMaterial({ color:'#f1f5f9', roughness:0.95 }));
+      c2.position.set(0.4,0.35,0); cg.add(c1,c2); cg.position.set(i*2.5, 5.4+(Math.abs(i)%2)*0.5, -7.8); worldGroup.add(cg);
+    }
+    const pad = new THREE.Mesh(new THREE.CylinderGeometry(1.8,2.0,0.14,28), new THREE.MeshStandardMaterial({ color:'#94a3b8', roughness:0.75 }));
+    pad.position.set(0, 0.07, -3.2); pad.receiveShadow = true; worldGroup.add(pad);
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.5,0.68,2.7,16), new THREE.MeshStandardMaterial({ map: makeProcTex('wood'), roughness:0.75 }));
+    trunk.position.set(0, 1.45, -3.2); trunk.castShadow = true; worldGroup.add(trunk);
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.62,1.25,16), new THREE.MeshStandardMaterial({ color:'#dc2626', roughness:0.42 }));
+    nose.position.set(0, 3.4, -3.2); nose.castShadow = true; worldGroup.add(nose);
+    for (const a of [0, 2.094, 4.188]) {
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.14,0.85,0.72), new THREE.MeshStandardMaterial({ color:'#f59e0b', roughness:0.55 }));
+      fin.position.set(Math.sin(a)*0.72, 0.62, -3.2 + Math.cos(a)*0.72); fin.rotation.y = a; fin.castShadow = true; worldGroup.add(fin);
+    }
+    for (const x of [-4.2, 4.2]) {
+      const tree = new THREE.Mesh(new THREE.ConeGeometry(1.2,2.8,10), new THREE.MeshStandardMaterial({ color:'#16a34a', roughness:0.84 }));
+      tree.position.set(x, 1.9, -4.8); tree.castShadow = true; worldGroup.add(tree);
+    }
+  } else if (kind === 'kota') {
+    for (let i=-3;i<=3;i++) {
+      if (i===0) continue;
+      const h = 3.4 + Math.abs(i*1.2);
+      const b = new THREE.Mesh(new THREE.BoxGeometry(1.8, h, 1.8), new THREE.MeshStandardMaterial({ map: makeProcTex('windows'), roughness:0.65, metalness:0.15 }));
+      b.position.set(i*2.3, h/2, -5.8); b.castShadow = true; worldGroup.add(b);
+      const neon = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.28, 0.12), new THREE.MeshBasicMaterial({ color: i%2?'#38bdf8':'#f43f5e' }));
+      neon.position.set(i*2.3, 2.4, -4.82); worldGroup.add(neon);
+    }
+    for (const x of [-3.2, 3.2]) {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06,0.08,3.2,10), new THREE.MeshStandardMaterial({ color:'#475569', metalness:0.6 }));
+      pole.position.set(x, 1.6, -2.2); worldGroup.add(pole);
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.18,12,10), new THREE.MeshBasicMaterial({ color:'#fde047' }));
+      bulb.position.set(x, 3.25, -2.2); worldGroup.add(bulb);
+    }
+  } else if (kind === 'ruang_kontrol') {
+    const desk = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.96, 1.3), new THREE.MeshStandardMaterial({ color:'#475569', roughness:0.45, metalness:0.3 }));
+    desk.position.set(0, 0.48, -2.6); desk.castShadow = true; worldGroup.add(desk);
+    const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.26,0.3,0.18,24), new THREE.MeshStandardMaterial({ color:'#ef4444', emissive:'#991b1b', emissiveIntensity:0.8, roughness:0.3 }));
+    btn.position.set(0, 1.04, -2.3); worldGroup.add(btn);
+    const scr = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 2.0), new THREE.MeshBasicMaterial({ map: makeProcTex('screen') }));
+    scr.position.set(0, 2.55, -3.7); worldGroup.add(scr);
+  } else {
+    const planet = new THREE.Mesh(new THREE.SphereGeometry(2.8, 32, 24), new THREE.MeshStandardMaterial({ color:'#f59e0b', roughness:0.65 }));
+    planet.position.set(2.5, 4.4, -10); worldGroup.add(planet);
+    const pRing = new THREE.Mesh(new THREE.TorusGeometry(4.0, 0.25, 10, 48), new THREE.MeshStandardMaterial({ color:'#fde68a', roughness:0.7 }));
+    pRing.position.copy(planet.position); pRing.rotation.set(1.2, 0.3, 0); worldGroup.add(pRing);
+  }
+
+  // Landmark kecil di tiap zona (indeks 1..5) supaya perpindahan zona terlihat nyata di dunia 3D luas
+  if (kind !== 'ruang_kontrol') {
+    WORLD_ZONES.slice(1).forEach(([zx, zz], zi) => {
+      const mCol = kind === 'hutan' ? '#166534' : kind === 'kota' ? '#334155' : kind === 'luar_angkasa' ? '#475569' : '#15803d';
+      const pillar = new THREE.Mesh(
+        kind === 'hutan' || kind === 'lapangan' ? new THREE.ConeGeometry(1.15, 2.8 + (zi % 2) * 0.7, 10) : new THREE.BoxGeometry(1.6, 2.2 + (zi % 3) * 0.8, 1.4),
+        new THREE.MeshStandardMaterial({ color: mCol, roughness: 0.84 })
+      );
+      pillar.position.set(zx + (zi % 2 ? -4.2 : 4.2), 1.4, zz - 6.8);
+      pillar.castShadow = true;
+      worldGroup.add(pillar);
+      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.55, 0), new THREE.MeshStandardMaterial({ color: '#64748b', roughness: 0.9 }));
+      rock.position.set(zx + (zi % 2 ? 3.4 : -3.4), 0.35, zz - 5.2);
+      rock.castShadow = true;
+      worldGroup.add(rock);
+    });
+  }
+}
+
+function rebuildCharMeshes() {
+  Object.values(charMeshes).forEach(m => scene3d.remove(m));
+  charMeshes = {};
+  const n = state.chars.length;
+  const spacing = 1.65; // jarak lebar supaya kepala TIDAK saling menumpuk!
+  state.chars.forEach((c, i) => {
+    const x = n === 1 ? 0 : (i - (n - 1) / 2) * spacing;
+    c.x = x;
+    const mat = new THREE.MeshBasicMaterial({ map: getCharTexture(c,'netral','closed','idle',false), transparent:true, alphaTest:0.15, side:THREE.DoubleSide });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 2.0), mat);
+    mesh.position.set(x, 1.0, 0); mesh.castShadow = true;
+    scene3d.add(mesh); charMeshes[c.id] = mesh;
+  });
+}
+
+function applyRatio() {
+  state.ratio = $('ratio').value;
+  outCv.width = state.ratio === '9:16' ? 540 : 960;
+  outCv.height = state.ratio === '9:16' ? 960 : 540;
+  R.setSize(outCv.width, outCv.height, false);
+  cam.aspect = outCv.width / outCv.height; cam.updateProjectionMatrix();
+  renderAtTime(state.playT);
+}
+
+// ---------- CAPTION KINETIK BROADCAST (vidmoat/skills caption-styling) ----------
+function drawCaptionOverlay(ctx, w, h, wordPair, popScale) {
+  if (!wordPair) return;
+  ctx.save();
+  const fontSize = Math.round(h * (state.ratio === '9:16' ? 0.048 : 0.07));
+  ctx.font = `900 ${fontSize}px system-ui, "Segoe UI", Arial, sans-serif`;
+  ctx.textBaseline = 'middle';
+  const cx = w / 2, cy = state.ratio === '9:16' ? h * 0.74 : h * 0.83;
+  const parts = wordPair.split(' ').filter(Boolean);
+  const fullW = ctx.measureText(wordPair).width;
+  const padX = Math.round(fontSize * 0.48), padY = Math.round(fontSize * 0.3);
+
+  ctx.translate(cx, cy); ctx.scale(popScale, popScale);
+  // Subtle rounded dark pill agar terbaca 100% di langit terang maupun malam gelap
+  ctx.fillStyle = 'rgba(9, 13, 22, 0.56)';
+  ctx.beginPath();
+  ctx.roundRect(-fullW / 2 - padX, -fontSize * 0.5 - padY * 0.55, fullW + padX * 2, fontSize + padY * 1.1, Math.round(fontSize * 0.32));
+  ctx.fill();
+
+  ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(6, fontSize * 0.14);
+  ctx.strokeStyle = '#000000';
+  ctx.textAlign = 'left';
+  let curX = -fullW / 2;
+  parts.forEach((word, wi) => {
+    const token = wi < parts.length - 1 ? word + ' ' : word;
+    ctx.strokeText(token, curX, 0);
+    // Highlight kata kedua dengan emas hangat agar dinamis & enak diikuti
+    ctx.fillStyle = wi === 1 ? '#fde047' : '#ffffff';
+    ctx.fillText(token, curX, 0);
+    curX += ctx.measureText(token).width;
+  });
+  ctx.restore();
+}
+
+function getWordPairAt(t) {
+  // Buang label pembicara ("Narator:", "Bima:", "Siti:", dll.) supaya subtitle bersih hanya ucapannya saja!
+  const text = $('scriptBox').value
+    .split('\n')
+    .map(ln => ln.replace(/^\s*[A-Za-z0-9_. \-]{2,26}\s*:\s*/, '').trim())
+    .filter(Boolean)
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const words = text ? text.split(' ') : [];
+  if (!words.length) return { text:'', pop:1 };
+  const total = state.timeline?.duration || totalDuration();
+  const idx = Math.min(words.length - 1, Math.floor((t / Math.max(0.1, total)) * words.length));
+  const pairIdx = Math.floor(idx / 2) * 2;
+  const pair = words.slice(pairIdx, pairIdx + 2).join(' ');
+  const local = ((t / Math.max(0.1, total)) * words.length) - pairIdx;
+  const pop = 0.85 + 0.15 * Math.min(1, local / 0.18);
+  return { text: pair, pop };
+}
+
+function totalDuration() { return state.shots.reduce((s, x) => s + (x.dur || 3), 0) || 10; }
+
+function renderAtTime(t) {
+  if (!R || !state.shots.length) return;
+  let acc = 0, sIdx = 0, localT = 0;
+  for (let i = 0; i < state.shots.length; i++) {
+    const d = state.shots[i].dur || 3;
+    if (t < acc + d || i === state.shots.length - 1) { sIdx = i; localT = Math.max(0, t - acc); break; }
+    acc += d;
+  }
+  state.shotIdx = sIdx;
+  const sh = state.shots[sIdx], dur = sh.dur || 3, u = Math.min(1, localT / Math.max(0.1, dur));
+  const e = u * u * (3 - 2 * u);
+
+  const focusStyle = (state.chars[0] && state.chars[0].style === 'roblox') ? 'roblox' : 'modern';
+  if (worldGroup.userData.key !== `${sh.world}|${sh.waktu}|${focusStyle}`) {
+    worldGroup.userData.key = `${sh.world}|${sh.waktu}|${focusStyle}`;
+    buildWorld(sh.world, sh.waktu);
+  }
+
+  const focusIdx = Math.min(state.chars.length - 1, Math.max(0, sh.charIdx || 0));
+  const fc = state.chars[focusIdx] || { x: 0 };
+  const act = sh.action || sh.gesture || 'idle';
+  const isClose = (sh.cam === 'closeup' || sh.cam === 'crash_zoom' || sh.cam === 'low_angle');
+  const zoneOff = WORLD_ZONES[(sh.zone || 0) % WORLD_ZONES.length] || [0, 0];
+  const zx = zoneOff[0], zz = zoneOff[1];
+
+  // Rossark Motion Helpers: never teleport, calm by default, follow-through lag (~110ms)
+  const easeOutCubic = (x) => 1 - Math.pow(1 - Math.max(0, Math.min(1, x)), 3);
+  const easeOutExpo = (x) => x >= 1 ? 1 : 1 - Math.pow(2, -10 * Math.max(0, x));
+  const tLag = Math.max(0, t - 0.11);
+
+  // Lip-sync dihaluskan tiap 0.14s & kedip anatomis asimetris (~4.1s sekali)
+  const isSleepAct = (act === 'sleep' || act === 'snore');
+  const isSilentAct = isSleepAct || act === 'faint';
+  const qt = Math.floor(t / 0.14) * 0.14;
+  const rms = state.timeline?.rms ? state.timeline.rms[Math.min(state.timeline.rms.length-1, Math.floor(qt*30))] || 0 : Math.abs(Math.sin(qt*5.2))*0.52;
+  const mouth = isSleepAct
+    ? (act === 'snore' && Math.sin(t * 1.6) > 0.5 ? 'round_o' : 'closed')
+    : isSilentAct ? 'closed'
+    : (rms > 0.65 ? 'mid_open' : rms > 0.35 ? 'small_open' : 'closed');
+  // Tutup cepat (~110ms), buka sedikit lebih lambat (~190ms)
+  const blinkPhase = t % 4.1;
+  const blink = isSilentAct ? true : (blinkPhase < 0.11 || (blinkPhase >= 0.11 && blinkPhase < 0.19));
+  const transformTo = (sh.transform && sh.transform !== 'none') ? sh.transform : '';
+  let impactShake = 0;
+
+  state.chars.forEach((c, idx) => {
+    const mesh = charMeshes[c.id]; if (!mesh) return;
+    const isFocus = (idx === focusIdx);
+    const useTransform = isFocus && !!transformTo;
+    const m = useTransform
+      ? getPropTexture(transformTo)
+      : getCharTexture(c, isFocus ? (isSilentAct ? 'netral' : sh.expr) : 'netral', isFocus ? mouth : 'closed', isFocus ? act : 'idle', isFocus ? blink : ((t + idx * 1.4) % 4.6 < 0.14));
+    // ANTI-KEDIP: hanya ganti tekstur kalau gambar SVG sudah SELESAI ter-decode!
+    if (m.userData && m.userData.ready) {
+      mesh.material.map = m;
+    } else if (!mesh.material.map) {
+      mesh.material.map = m;
+    }
+
+    let px = c.x, py = 1.0, pz = 0, rotZ = 0, sx = 1, sy = 1;
+    const bob = Math.sin(t * 2.1 + idx) * 0.014;
+    if (isFocus) {
+      if (isSleepAct) {
+        py = 0.42; rotZ = -Math.PI / 2;
+        const br = Math.sin(t * (act === 'snore' ? 1.8 : 1.3)) * (act === 'snore' ? 0.04 : 0.02);
+        sx = 1 + br * 0.5; sy = 1 + br;
+      }
+      else if (['walk','patrol'].includes(act)) { px = c.x + (u - 0.5) * 0.85; py = 1.0 + Math.abs(Math.sin(t * 5.2)) * 0.045; rotZ = Math.sin(t * 5.2) * 0.025; }
+      else if (act === 'walk_slow' || act === 'limp') { px = c.x + (u - 0.5) * 0.55; py = 1.0 + Math.abs(Math.sin(t * 4.5)) * 0.07; rotZ = act === 'limp' ? 0.12 * Math.sin(t * 4.5) : Math.sin(t * 4.5) * 0.03; }
+      else if (act === 'walk_back') { px = c.x - (u - 0.5) * 0.9; py = 1.0 + Math.abs(Math.sin(t * 7.0)) * 0.08; rotZ = 0.05; }
+      else if (act === 'sneak' || act === 'tiptoe') { px = c.x + (u - 0.5) * 0.75; py = (act === 'sneak' ? 0.84 : 1.06) + Math.abs(Math.sin(t * 6.0)) * 0.05; rotZ = -0.10; }
+      else if (act === 'run' || act === 'sprint') { const spd = act === 'sprint' ? 3.2 : 2.2; px = c.x + (u - 0.5) * spd; py = 1.0 + Math.abs(Math.sin(t * 14.0)) * 0.18; rotZ = -0.16 + Math.sin(t * 14.0) * 0.06; }
+      else if (['punch','uppercut','kick','slam','push','grab','throw','arrest','hammer','saw','dig','shoot'].includes(act)) {
+        const strike = Math.sin(localT * (act === 'saw' ? 16.0 : 11.0));
+        px = c.x + Math.max(0, strike) * 0.48;
+        rotZ = -Math.max(0, strike) * (act === 'uppercut' ? 0.24 : 0.18);
+        if (strike > 0.86) impactShake = act === 'slam' ? 0.24 : 0.14;
+      } else if (['pull','catch','block','parry','aim'].includes(act)) {
+        px = c.x + Math.sin(t * 5.0) * 0.08; py = 1.0 + Math.sin(t * 5.0) * 0.03; rotZ = act === 'pull' ? 0.12 : -0.06;
+      } else if (['jump','double_jump','hop','cheer'].includes(act)) {
+        const j = Math.abs(Math.sin(t * (act === 'hop' ? 8.0 : 5.2)));
+        py = 1.0 + j * (act === 'double_jump' ? 1.15 : act === 'hop' ? 0.42 : 0.78);
+        sy = 1 + (j > 0.3 ? 0.10 : -0.12); sx = 1 / sy;
+      } else if (act === 'roll' || act === 'backflip') {
+        py = 1.0 + Math.sin(u * Math.PI) * (act === 'backflip' ? 1.1 : 0.35);
+        px = c.x + (u - 0.5) * (act === 'roll' ? 1.6 : 0.4);
+        rotZ = (act === 'backflip' ? 1 : -1) * u * Math.PI * 2;
+      } else if (act === 'crouch' || act === 'hide' || act === 'sit') {
+        py = act === 'sit' ? 0.74 : 0.78; sy = act === 'hide' ? 0.78 : 0.88; sx = 1.06;
+      } else if (act === 'fall' || act === 'trip' || act === 'faint') {
+        const k = Math.min(1, u * 1.8);
+        py = 1.0 - k * 0.42; rotZ = -k * (act === 'faint' ? 1.4 : 0.75);
+      } else if (act === 'dodge') {
+        px = c.x - Math.sin(localT * 6.0) * 0.55; rotZ = Math.sin(localT * 6.0) * 0.22;
+      } else if (act === 'climb' || act === 'swim') {
+        py = 1.0 + (act === 'climb' ? (u - 0.5) * 1.2 : Math.sin(t * 5.0) * 0.18);
+        rotZ = act === 'swim' ? -1.1 + Math.sin(t * 5.0) * 0.08 : Math.sin(t * 7.0) * 0.08;
+      } else if (act === 'dance') {
+        px = c.x + Math.sin(t * 5.2) * 0.28; py = 1.0 + Math.abs(Math.sin(t * 10.4)) * 0.16; rotZ = Math.sin(t * 5.2) * 0.14;
+      } else if (act === 'clap' || act === 'shrug' || act === 'nod' || act === 'shake_head' || act === 'facepalm' || act === 'salute' || act === 'wave' || act === 'point') {
+        py = 1.0 + Math.abs(Math.sin(t * 6.5)) * (act === 'nod' ? 0.09 : 0.05);
+        rotZ = act === 'shake_head' ? Math.sin(t * 14.0) * 0.10 : act === 'shrug' ? 0.06 : Math.sin(t * 4.0) * 0.03;
+      } else if (act === 'shock_recoil') {
+        const jolt = Math.exp(-localT * 4.5);
+        px = c.x - jolt * 0.25 + Math.sin(t * 34) * 0.025 * jolt;
+        py = 1.0 + jolt * 0.18; rotZ = jolt * 0.12; sx = 1 + jolt * 0.08; sy = 1 + jolt * 0.08;
+      } else if (customAssets.action[act]) {
+        const ca = customAssets.action[act];
+        px = c.x + Math.sin(t * (ca.freq || 6)) * (ca.ampX || 0.2);
+        py = 1.0 + Math.abs(Math.sin(t * (ca.freq || 6))) * (ca.ampY || 0.12);
+        rotZ = ca.spin ? u * Math.PI * 2 : (ca.lean || 0) * Math.sin(t * (ca.freq || 6));
+        if (ca.shake) impactShake = 0.12;
+      } else {
+        py = 1.0 + bob; sy = 1 + bob * 0.22; sx = 1 - bob * 0.14;
+      }
+    } else {
+      py = 1.0 + bob * 0.7;
+      // Saat close-up, geser sedikit karakter lain supaya tidak menghalangi
+      if (isClose) px = c.x + (c.x < fc.x ? -0.45 : 0.45);
+    }
+    if (useTransform) {
+      // Efek pop-in / kilatan magis saat berubah menjadi hewan
+      const popT = Math.min(1, localT / 0.45);
+      const popBoost = popT < 1 ? (1.35 - 0.35 * popT) : 1.0;
+      sx *= 1.18 * popBoost; sy *= 1.05 * popBoost;
+      py = Math.max(0.85, py);
+    }
+    mesh.position.set(px + zx, py, pz + zz);
+    mesh.scale.set(sx, sy, 1);
+    mesh.lookAt(cam.position.x, mesh.position.y, cam.position.z);
+    mesh.rotation.z += rotZ;
+  });
+
+  // Auto-Spawn Prop / Hewan sesuai cerita di dalam zona aktif
+  const propName = sh.prop || 'none';
+  if (propName && propName !== 'none') {
+    if (!propMesh) {
+      propMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 2.0), new THREE.MeshBasicMaterial({ transparent:true, alphaTest:0.12, side:THREE.DoubleSide }));
+      propMesh.castShadow = true; scene3d.add(propMesh);
+    }
+    propMesh.visible = true;
+    const pm = getPropTexture(propName);
+    if (pm.userData && pm.userData.ready) propMesh.material.map = pm;
+    else if (!propMesh.material.map) propMesh.material.map = pm;
+    const isFly = ['burung','elang','drone','helikopter'].includes(propName);
+    // Rossark Motion Subject Recipes: tenang, organik, follow-through lag (tLag)
+    let pSx = 1, pSy = 1, pRotZ = 0, pOffX = 0, pOffY = 0;
+    if (propName === 'api_unggun') {
+      // Api berkedip organik dua gelombang + goyang lembut
+      const flick = Math.sin(t * 7.2) * 0.045 + Math.sin(tLag * 11.3) * 0.025;
+      pSx = 1 - flick * 0.6; pSy = 1 + flick;
+      pRotZ = Math.sin(t * 3.4) * 0.035;
+    } else if (['pohon_pinus','pohon_blok','semak','bibit'].includes(propName)) {
+      // Angin hutan pelan (sway around base)
+      pRotZ = Math.sin(t * 1.45 + zz) * 0.035;
+    } else if (['harimau','rusa','ular','anjing','kucing','monyet','gajah'].includes(propName)) {
+      // Napas hewan alami & condong halus
+      const br = Math.sin(t * 2.1) * 0.028;
+      pSx = 1 - br * 0.4; pSy = 1 + br;
+      pRotZ = Math.sin(tLag * 1.8) * 0.018;
+      pOffY = Math.abs(Math.sin(tLag * 1.8)) * 0.035;
+    } else if (isFly) {
+      // Melayang halus & miring saat belok (banking)
+      pOffX = Math.sin(tLag * 1.05) * 1.25;
+      pOffY = Math.sin(tLag * 3.0) * 0.16;
+      pRotZ = -Math.cos(tLag * 1.05) * 0.11;
+    } else if (propName === 'gergaji_mesin') {
+      // Getaran halus mesin gergaji
+      pOffX = Math.sin(t * 42) * 0.018;
+      pOffY = Math.cos(t * 37) * 0.014;
+      pRotZ = Math.sin(t * 28) * 0.012;
+    }
+    const pBaseY = (isFly ? 2.55 : 0.95) + pOffY;
+    propMesh.position.set(zx + (isFly ? pOffX : (fc.x >= 0 ? -2.1 : 2.1) + pOffX), pBaseY, zz - 1.2);
+    propMesh.scale.set(pSx, pSy, 1);
+    propMesh.lookAt(cam.position.x, propMesh.position.y, cam.position.z);
+    propMesh.rotation.z += pRotZ;
+  } else if (propMesh) {
+    propMesh.visible = false;
+  }
+
+  // Real 2.5D Parallax: background jauh bergerak lebih lambat mengikuti kamera (depth terasa nyata!)
+  if (worldGroup.children.length > 0 && worldGroup.children[0].renderOrder === -10) {
+    const bgMesh = worldGroup.children[0];
+    const camOffX = (state._cam ? state._cam.cx : zx) - zx;
+    const camOffY = (state._cam ? state._cam.cy : 1.9) - 1.9;
+    bgMesh.position.x = zx + camOffX * 0.68 + Math.sin(t * 0.35) * 0.35;
+    bgMesh.position.y = 22.0 + camOffY * 0.25;
+  }
+
+  // Kamera sinematik (Steadicam + closeup_prop langsung ke barang/hewan!)
+  let cx = zx + fc.x * 0.45, cy = 1.9, cz = zz + Math.max(7.6, state.chars.length * 2.2), tx = zx + fc.x * 0.45, ty = 1.3, tz = zz, roll = 0, fov = 40;
+  if (sh.cam === 'wide') { cx = zx; tx = zx; cz = zz + Math.max(8.4, state.chars.length * 2.45) - 0.4 * e; }
+  else if (sh.cam === 'closeup') { cx = zx + fc.x; tx = zx + fc.x; ty = 1.38; cy = 1.48; cz = zz + 3.6 - 0.4 * e; }
+  else if (sh.cam === 'closeup_prop' && propMesh && propMesh.visible) {
+    const k = easeOutCubic(Math.min(1, localT / 0.65));
+    tx = propMesh.position.x; ty = propMesh.position.y + 0.05; tz = propMesh.position.z;
+    cx = tx; cy = ty + 0.28; cz = tz + (5.8 - 2.6 * k); fov = 38 - 6 * k;
+  }
+  else if (sh.cam === 'crash_zoom') { const w = easeOutExpo(Math.min(1, u * 2.8)); cx = zx + fc.x; tx = zx + fc.x; ty = 1.38; cy = 1.45; cz = zz + 6.2 - 2.5 * w; fov = 42 - 12 * w; }
+  else if (sh.cam === 'dolly_in') { cx = zx + fc.x * 0.6; tx = zx + fc.x * 0.6; cz = zz + 7.8 - 1.6 * e; }
+  else if (sh.cam === 'orbit') { const a = -0.28 + 0.56 * e; cx = tx + Math.sin(a) * 7.2; cz = zz + Math.cos(a) * 7.2; }
+  else if (sh.cam === 'low_angle') { cx = zx + fc.x; tx = zx + fc.x; cy = 0.85; ty = 1.45; cz = zz + 4.4 - 0.5 * e; }
+  else if (sh.cam === 'dutch') { cx = zx + fc.x * 0.8; tx = zx + fc.x * 0.8; cz = zz + 5.4 - 0.6 * e; roll = -0.07 + 0.14 * e; }
+  else if (sh.cam === 'whip_pan') { const w = easeOutCubic(Math.min(1, u * 2.2)); tx = zx - 1.2 + (fc.x + 1.2) * w; cx = tx; cz = zz + 5.4; }
+  else if (sh.cam === 'top_down') { cx = zx; tx = zx; cy = 6.6 - 1.0 * e; cz = zz + 3.4 + 1.0 * e; }
+  else if (sh.cam === 'handheld') { cx = zx + fc.x * 0.7 + Math.sin(t * 1.9) * 0.08; cy = 1.8 + Math.cos(t * 1.5) * 0.05; cz = zz + 5.8; }
+
+  // Smooth Camera Interpolation (Never Teleport antar shot!)
+  if (!state._cam) state._cam = { cx, cy, cz, tx, ty, tz, fov };
+  const lerpK = state.playing ? 0.18 : 1.0;
+  state._cam.cx += (cx - state._cam.cx) * lerpK;
+  state._cam.cy += (cy - state._cam.cy) * lerpK;
+  state._cam.cz += (cz - state._cam.cz) * lerpK;
+  state._cam.tx += (tx - state._cam.tx) * lerpK;
+  state._cam.ty += (ty - state._cam.ty) * lerpK;
+  state._cam.tz += (tz - state._cam.tz) * lerpK;
+  state._cam.fov += (fov - state._cam.fov) * lerpK;
+
+  const shkX = impactShake ? Math.sin(t * 36) * impactShake * 0.55 : 0;
+  const shkY = impactShake ? Math.cos(t * 31) * impactShake * 0.55 : 0;
+  cam.fov = state._cam.fov; cam.updateProjectionMatrix();
+  cam.position.set(state._cam.cx + shkX, state._cam.cy + shkY, state._cam.cz);
+  cam.lookAt(state._cam.tx, state._cam.ty, state._cam.tz);
+  if (roll !== 0) cam.rotation.z += roll;
+
+  // Ambient dust motes / kunang-kunang halus (selalu aktif lembut saat malam/hutan!)
+  const showVfx = (sh.vfx && sh.vfx !== 'none') || sh.expr === 'kaget' || !!transformTo || sh.waktu === 'malam';
+  particles.visible = showVfx;
+  if (showVfx) {
+    particles.material.color.set(sh.vfx === 'dust' ? '#e2e8f0' : sh.vfx === 'explosion' ? '#f97316' : '#fef08a');
+    particles.position.x = zx + fc.x * 0.4;
+    particles.position.z = zz;
+    particles.rotation.y = t * (sh.vfx === 'explosion' ? 0.9 : 0.14);
+  }
+
+  R.render(scene3d, cam);
+  outCtx.drawImage(R.domElement, 0, 0, outCv.width, outCv.height);
+
+  // Rossark Motion Graphics Overlay: Zoom Spotlight Mask pada closeup_prop / transform / closeup
+  if (sh.cam === 'closeup_prop' || sh.cam === 'crash_zoom' || !!transformTo) {
+    const mp = easeOutCubic(Math.min(1, localT / 0.45));
+    const grad = outCtx.createRadialGradient(
+      outCv.width * 0.5, outCv.height * 0.48, outCv.width * (0.48 - 0.18 * mp),
+      outCv.width * 0.5, outCv.height * 0.48, outCv.width * 0.85
+    );
+    grad.addColorStop(0, 'rgba(0,0,0,0)');
+    grad.addColorStop(1, `rgba(9,13,22,${(0.55 * mp).toFixed(2)})`);
+    outCtx.fillStyle = grad;
+    outCtx.fillRect(0, 0, outCv.width, outCv.height);
+  }
+
+  // Callout Panah + Badge Otomatis (muncul halus pada closeup_prop atau transform!)
+  if ((sh.cam === 'closeup_prop' && propName !== 'none') || !!transformTo) {
+    const cp = easeOutCubic(Math.min(1, Math.max(0, (localT - 0.15) / 0.35)));
+    const labelTxt = transformTo ? `BERUBAH: ${transformTo.toUpperCase()}!` : propName.replace(/_/g, ' ').toUpperCase();
+    const badgeCol = transformTo ? '#fb923c' : '#facc15';
+    const bx = outCv.width * 0.5, by = outCv.height * 0.24 + Math.sin(tLag * 3.0) * 4;
+    outCtx.save();
+    outCtx.globalAlpha = cp;
+    // Panah melengkung menuju tengah layar
+    outCtx.beginPath();
+    outCtx.moveTo(bx, by + 22);
+    outCtx.quadraticCurveTo(bx + 26, by + 68, outCv.width * 0.5, outCv.height * 0.42);
+    outCtx.strokeStyle = badgeCol;
+    outCtx.lineWidth = 4;
+    outCtx.lineCap = 'round';
+    outCtx.stroke();
+    // Pill label
+    outCtx.font = `900 ${Math.round(outCv.height * 0.026)}px system-ui, sans-serif`;
+    const tw = outCtx.measureText(labelTxt).width + 28;
+    const th = Math.round(outCv.height * 0.044);
+    outCtx.fillStyle = badgeCol;
+    outCtx.strokeStyle = '#0f172a';
+    outCtx.lineWidth = 3;
+    outCtx.beginPath();
+    outCtx.roundRect(bx - tw / 2, by - th / 2, tw, th, th / 2);
+    outCtx.fill(); outCtx.stroke();
+    outCtx.fillStyle = '#0f172a'; outCtx.textAlign = 'center'; outCtx.textBaseline = 'middle';
+    outCtx.fillText(labelTxt, bx, by + 1);
+    outCtx.restore();
+  }
+  if (isSleepAct) {
+    outCtx.save();
+    const zf = Math.round(outCv.height * 0.045);
+    outCtx.font = `900 ${zf}px system-ui, sans-serif`;
+    outCtx.fillStyle = '#fde047'; outCtx.strokeStyle = '#0f172a'; outCtx.lineWidth = 6;
+    const zPhase = (t * 0.9) % 1;
+    const zxPos = outCv.width * 0.58 + Math.sin(t * 2.2) * 14;
+    const zyPos = outCv.height * 0.48 - zPhase * 55;
+    outCtx.globalAlpha = 1 - zPhase * 0.45;
+    const zTxt = act === 'snore' ? 'Zzz... 💤' : 'Zzz';
+    outCtx.strokeText(zTxt, zxPos, zyPos);
+    outCtx.fillText(zTxt, zxPos, zyPos);
+    outCtx.restore();
+  }
+  // Transisi sinematik halus antar shot (dip gelap lembut / kilatan magis saat transformasi)
+  if (localT < 0.18 && sIdx > 0) {
+    const tf = 1 - easeOutCubic(localT / 0.18);
+    outCtx.fillStyle = transformTo ? `rgba(254, 240, 138, ${(tf * 0.55).toFixed(2)})` : `rgba(9, 13, 22, ${(tf * 0.38).toFixed(2)})`;
+    outCtx.fillRect(0, 0, outCv.width, outCv.height);
+  }
+  const wp = getWordPairAt(t);
+  drawCaptionOverlay(outCtx, outCv.width, outCv.height, wp.text, wp.pop);
+
+  const tot = totalDuration();
+  $('scrub').max = Math.max(1, Math.round(tot * 10));
+  $('scrub').value = Math.round(t * 10);
+  $('timeLbl').textContent = `${t.toFixed(1)} / ${tot.toFixed(1)}s`;
+}
+
+// ---------- UI / API ----------
+function goStage(n) {
+  document.querySelectorAll('.step-nav').forEach(b => b.classList.toggle('active', Number(b.dataset.s) === n));
+  document.querySelectorAll('.stage').forEach(s => s.classList.toggle('active', s.id === 'stage-' + n));
+  if (n === 3) syncVoText();
+  if (n === 4) { if (!state.shots.length) buildShotsFromScript(); renderAtTime(state.playT); }
+}
+document.querySelectorAll('.step-nav').forEach(b => b.onclick = () => goStage(Number(b.dataset.s)));
+
+function renderCharList() {
+  const wrap = $('charList'); wrap.innerHTML = '';
+  state.chars.forEach((c, i) => {
+    const svgUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(makeCharSvg(c,'senang','smile_e','wave',false));
+    const el = document.createElement('div'); el.className = 'char-card';
+    el.innerHTML = `
+      <img src="${svgUrl}">
+      <div style="display:flex;flex-direction:column;gap:5px;">
+        <div style="display:grid;grid-template-columns:1fr 74px 92px 26px;gap:4px;">
+          <input value="${c.name}" placeholder="Nama">
+          <select data-k="gender" title="Gender (Cowok/Cewek)">
+            <option value="cowok" ${inferGender(c)==='cowok'?'selected':''}>♂ Cowok</option>
+            <option value="cewek" ${inferGender(c)==='cewek'?'selected':''}>♀ Cewek</option>
+          </select>
+          <select data-k="voice" title="Suara TTS">${['Charon','Puck','Fenrir','Leda','Orus','Aoede'].map(v=>`<option value="${v}" ${(c.voice||'Puck')===v?'selected':''}>🎙 ${v}</option>`).join('')}</select>
+          <button class="sec" data-act="del" title="Hapus dari daftar & bank" style="padding:0;font-size:11px;color:#fca5a5;">✕</button>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr 56px;gap:4px;">
+          <select data-k="style" title="Style Aktor">${['modern','roblox'].map(s=>`<option value="${s}" ${(c.style==='roblox'?'roblox':'modern')===s?'selected':''}>${s}</option>`).join('')}</select>
+          <select data-k="acc" title="Kepala/Rambut (50)">${HEAD_ITEMS.map(a=>`<option value="${a}" ${c.acc===a?'selected':''}>${a}</option>`).join('')}</select>
+          <select data-k="extra" title="Baju/Aksesori (50)">${EXTRA_ITEMS.map(a=>`<option value="${a}" ${(c.extra||'none')===a?'selected':''}>${a}</option>`).join('')}</select>
+          <select data-k="hand" title="Handheld (30)">${HAND_ITEMS.map(a=>`<option value="${a}" ${(c.hand||'none')===a?'selected':''}>${a}</option>`).join('')}</select>
+          <div style="display:flex;gap:2px;">
+            <input type="color" value="${c.body}" title="Warna Badan" style="height:28px;padding:1px;">
+            <input type="color" value="${c.accColor}" title="Warna Aksesori" style="height:28px;padding:1px;">
+          </div>
+        </div>
+        ${c.trait ? `<div style="font-size:10px;color:#94a3b8;line-height:1.25;">✨ ${c.trait}</div>` : ''}
+      </div>`;
+    el.querySelector('input[placeholder]').onchange = (e) => { c.name = e.target.value; scheduleDraftSave(); };
+    el.querySelector('select[data-k="gender"]').onchange = (e) => { c.gender = e.target.value; texCache.clear(); renderCharList(); rebuildCharMeshes(); scheduleDraftSave(); };
+    el.querySelector('select[data-k="style"]').onchange = (e) => { c.style = e.target.value; texCache.clear(); renderCharList(); rebuildCharMeshes(); scheduleDraftSave(); };
+    el.querySelector('select[data-k="hand"]').onchange = (e) => { c.hand = e.target.value; texCache.clear(); renderCharList(); rebuildCharMeshes(); scheduleDraftSave(); };
+    el.querySelector('select[data-k="voice"]').onchange = (e) => { c.voice = e.target.value; scheduleDraftSave(); };
+    el.querySelector('[data-act="del"]').onclick = async () => {
+      state.chars.splice(i, 1);
+      await fetch('/api/c2d/delete_char', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ id:c.id }) });
+      texCache.clear(); renderCharList(); rebuildCharMeshes(); scheduleDraftSave();
+    };
+    el.querySelector('select[data-k="acc"]').onchange = (e) => { c.acc = e.target.value; texCache.clear(); renderCharList(); rebuildCharMeshes(); };
+    el.querySelector('select[data-k="extra"]').onchange = (e) => { c.extra = e.target.value; texCache.clear(); renderCharList(); rebuildCharMeshes(); };
+    const cols = el.querySelectorAll('input[type="color"]');
+    cols[0].onchange = (e) => { c.body = e.target.value; texCache.clear(); renderCharList(); rebuildCharMeshes(); };
+    cols[1].onchange = (e) => { c.accColor = e.target.value; texCache.clear(); renderCharList(); rebuildCharMeshes(); };
+    wrap.appendChild(el);
+  });
+}
+async function saveCharsToBank() {
+  const res = await fetch('/api/c2d/save_chars', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ chars: state.chars }) });
+  const d = await res.json();
+  if (d.ok) log(`💾 ${state.chars.length} karakter tersimpan permanen (total bank: ${d.count}) — siap reuse lintas cerita!`);
+}
+
+async function loadSavedChars() {
+  const d = await (await fetch('/api/c2d/chars')).json();
+  if (d.ok && Array.isArray(d.chars) && d.chars.length) {
+    state.chars = d.chars.slice(0, 4);
+    texCache.clear(); renderCharList(); rebuildCharMeshes();
+    log(`Dimuat ${state.chars.length} karakter konsisten dari bank (${d.chars.length} tersimpan)!`);
+  } else {
+    log('Bank karakter SVG masih kosong. Klik "✨ Generate AI" atau "💾 Simpan" dulu.');
+  }
+}
+
+function applyGlobalCharStyle(style) {
+  state.chars.forEach(c => { c.style = style; });
+  texCache.clear(); renderCharList(); rebuildCharMeshes(); scheduleDraftSave();
+  log(`Semua karakter diubah ke style: ${style}!`);
+}
+
+function addChar() {
+  state.chars.push({ id:'c'+Date.now(), name:'Tokoh '+(state.chars.length+1), body:'#16a34a', acc:'rambut', accColor:'#78350f', extra:'none', x:0 });
+  renderCharList(); rebuildCharMeshes();
+}
+
+function syncVoText() { $('cleanVo').textContent = $('scriptBox').value.trim(); }
+function copyCleanVo() { navigator.clipboard.writeText($('cleanVo').textContent); log('Teks Voice Over bersih disalin!'); }
+
+function renderShotList() {
+  const wrap = $('shotList'); wrap.innerHTML = '';
+  state.shots.forEach((sh, i) => {
+    const el = document.createElement('div'); el.className = 'shot-card';
+    const act = sh.action || sh.gesture || 'idle';
+    el.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <b>Shot ${i+1} (${(sh.dur||3).toFixed(1)}s)</b>
+        <button class="sec" style="padding:2px 7px;font-size:10px;">Cek</button>
+      </div>
+      <div style="color:var(--muted);">${sh.text.slice(0,80)}</div>
+      <div class="row3">
+        <select data-k="world">${WORLDS.map(w=>`<option value="${w}" ${sh.world===w?'selected':''}>${w}</option>`).join('')}</select>
+        <select data-k="expr">${EXPRESSIONS.map(x=>`<option value="${x}" ${sh.expr===x?'selected':''}>${x}</option>`).join('')}</select>
+        <select data-k="cam">${CAMS.map(x=>`<option value="${x}" ${sh.cam===x?'selected':''}>${x}</option>`).join('')}</select>
+      </div>
+      <div class="row3">
+        <select data-k="action">${ACTIONS.map(x=>`<option value="${x}" ${act===x?'selected':''}>aksi: ${x}</option>`).join('')}</select>
+        <select data-k="prop">${PROP_ITEMS.map(x=>`<option value="${x}" ${(sh.prop||'none')===x?'selected':''}>prop: ${x}</option>`).join('')}</select>
+        <select data-k="zone">${WORLD_ZONES.map((_,zi)=>`<option value="${zi}" ${(sh.zone||0)===zi?'selected':''}>zona ${zi+1}</option>`).join('')}</select>
+      </div>
+      <div class="row3">
+        <select data-k="transform" title="Ubah wujud karakter jadi hewan">${TRANSFORM_ITEMS.map(x=>`<option value="${x}" ${(sh.transform||'none')===x?'selected':''}>ubah: ${x}</option>`).join('')}</select>
+        <select data-k="waktu">${TIMES.map(x=>`<option value="${x}" ${sh.waktu===x?'selected':''}>${x}</option>`).join('')}</select>
+        <select data-k="charIdx">${state.chars.map((c,ci)=>`<option value="${ci}" ${(sh.charIdx||0)===ci?'selected':''}>fokus: ${c.name}</option>`).join('')}</select>
+      </div>`;
+    el.querySelector('button').onclick = () => { let t=0; for(let j=0;j<i;j++) t+=state.shots[j].dur; state.playT=t+0.4; renderAtTime(state.playT); };
+    el.querySelectorAll('select').forEach(s => s.onchange = () => {
+      sh[s.dataset.k] = (s.dataset.k === 'charIdx' || s.dataset.k === 'zone') ? Number(s.value) : s.value;
+      renderAtTime(state.playT);
+    });
+    wrap.appendChild(el);
+  });
+}
+
+function splitIntoFastBeats(rawLines, totalDur) {
+  const out = [];
+  for (const ln of rawLines) {
+    const sents = ln.split(/(?<=[.!?])\s+/).map(s => s.trim()).filter(Boolean);
+    for (const s of sents) {
+      const ws = s.split(/\s+/);
+      if (ws.length <= 9) out.push(s);
+      else for (let i = 0; i < ws.length; i += 7) out.push(ws.slice(i, i + 7).join(' '));
+    }
+  }
+  if (!out.length) return rawLines;
+  if (totalDur / out.length > 3.8) {
+    const finer = [];
+    for (const b of out) {
+      const ws = b.split(/\s+/);
+      if (ws.length > 5) for (let i = 0; i < ws.length; i += 4) finer.push(ws.slice(i, i + 4).join(' '));
+      else finer.push(b);
+    }
+    return finer;
+  }
+  return out;
+}
+
+function buildShotsFromScript() {
+  const rawLines = $('scriptBox').value.split('\n').map(l=>l.trim()).filter(Boolean);
+  const totalDur = state.timeline?.duration || (Number($('duration').value || 1) * 60);
+  const lines = splitIntoFastBeats(rawLines, totalDur);
+  const w0 = $('worldPreset').value;
+  const durEach = Math.max(1.8, Math.min(3.8, totalDur / Math.max(1, lines.length)));
+  // Variasi shot cepat ~2.5-3.5s per adegan (bukan Shot 35s!)
+  state.shots = lines.map((line, i) => ({
+    text: line, dur: Number(durEach.toFixed(2)), world: w0, waktu: i % 4 === 3 ? 'senja' : 'siang',
+    expr: 'netral', action: i === 0 ? 'wave' : ['walk','point','talk','nod','run'][i % 5] === 'talk' ? 'wave' : ['walk','point','nod','jump','run'][i % 5],
+    cam: ['wide','dolly_in','closeup','orbit','low_angle','whip_pan','handheld'][i % 7],
+    charIdx: i % Math.max(1, state.chars.length), vfx: 'none',
+  }));
+  renderShotList();
+}
+
+async function generateStoryboardAi() {
+  const lines = $('scriptBox').value.split('\n').map(l=>l.trim()).filter(Boolean);
+  if (!lines.length) { finishLoading(false, 'Naskah kosong! Buat naskah dulu di Tahap 2.'); return; }
+  showLoading('AI Director — Generate Storyboard', 'Menentukan lokasi, close-up ekspresi, aksi (pukul/lari/kaget), kamera & VFX sesuai cerita...');
+  try {
+    const res = await fetch('/api/c2d/generate_storyboard', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({
+        lines, chars: state.chars, theme: $('theme').value,
+        world: $('worldPreset').value,
+        total_duration: state.timeline?.duration || (Number($('duration').value || 1) * 60),
+      }),
+    });
+    const d = await res.json();
+    if (d.ok && Array.isArray(d.shots)) {
+      state.shots = d.shots;
+      state.playT = 0.2;
+      renderShotList();
+      renderAtTime(state.playT);
+      log(`Storyboard AI selesai (${d.source}): ${d.shots.length} shot kontekstual!`);
+      finishLoading(true, `Storyboard selesai dirancang (${d.source})!\nKlik "Buat Storyboard Gabungan" atau Play.`, 1400);
+    } else {
+      finishLoading(false, d.error || 'Gagal generate storyboard.');
+    }
+  } catch (e) {
+    finishLoading(false, e.message);
+  }
+}
+
+function makeStoryboardGrid() {
+  if (!state.shots.length) return;
+  const cols = Math.min(4, state.shots.length), rows = Math.ceil(state.shots.length / cols);
+  const tw = 270, th = state.ratio === '9:16' ? 480 : 152;
+  const grid = document.createElement('canvas'); grid.width = cols * tw; grid.height = rows * th;
+  const g = grid.getContext('2d');
+  let t = 0;
+  state.shots.forEach((sh, i) => {
+    renderAtTime(t + sh.dur * 0.45);
+    g.drawImage(outCv, (i % cols) * tw, Math.floor(i / cols) * th, tw, th);
+    t += sh.dur;
+  });
+  $('sbPreview').src = grid.toDataURL('image/png');
+  $('sbPreview').style.display = 'block';
+  log(`storyboard.png (${state.shots.length} shot) siap di-review!`);
+}
+
+function stepShot(dir) {
+  state.shotIdx = Math.max(0, Math.min(state.shots.length - 1, state.shotIdx + dir));
+  let t = 0; for (let i = 0; i < state.shotIdx; i++) t += state.shots[i].dur;
+  state.playT = t + 0.4; renderAtTime(state.playT);
+}
+function scrubTo(v) { state.playT = v / 10; renderAtTime(state.playT); }
+function togglePlay() {
+  state.playing = !state.playing; $('playBtn').textContent = state.playing ? 'Pause' : 'Play';
+  if (state.playing) { const tStart = performance.now() - state.playT*1000; const loop = () => { if (!state.playing) return; state.playT = ((performance.now()-tStart)/1000) % totalDuration(); renderAtTime(state.playT); requestAnimationFrame(loop); }; requestAnimationFrame(loop); }
+}
+
+function applyThemePreset() {
+  if ($('theme').value === 'kehutanan') {
+    state.chars = [
+      { id:'polhut', name:'Polhut', body:'#166534', acc:'topi', accColor:'#14532d', extra:'badge', x:-1.1 },
+      { id:'peh', name:'PEH', body:'#15803d', acc:'helm', accColor:'#facc15', extra:'kacamata', x:-0.35 },
+      { id:'penyuluh', name:'Penyuluh', body:'#0f766e', acc:'rambut', accColor:'#27272a', extra:'kacamata', x:0.35 },
+      { id:'penjahat', name:'Penjahat Hutan', body:'#334155', acc:'topi', accColor:'#0f172a', extra:'masker', x:1.1 },
+    ];
+    $('worldPreset').value = 'hutan';
+  } else {
+    state.chars = [
+      { id:'budi', name:'Budi', body:'#ef4444', acc:'topi', accColor:'#dc2626', x:-0.9 },
+      { id:'raka', name:'Raka', body:'#2563eb', acc:'helm', accColor:'#eab308', x:0.9 },
+    ];
+  }
+  texCache.clear(); renderCharList(); rebuildCharMeshes();
+}
+
+function renderConceptMeta(props, locations, summary='', plotBeats=[], transformations=[]) {
+  const el = $('conceptMeta');
+  if (!el) return;
+  const pList = Array.isArray(props) ? props.filter(Boolean) : [];
+  const lList = Array.isArray(locations) ? locations.filter(Boolean) : [];
+  const bList = Array.isArray(plotBeats) ? plotBeats.filter(Boolean) : [];
+  const tList = Array.isArray(transformations) ? transformations.filter(Boolean) : [];
+  if (!pList.length && !lList.length && !summary && !bList.length && !tList.length) { el.style.display = 'none'; el.innerHTML = ''; return; }
+  el.style.display = 'block';
+  el.innerHTML =
+    (summary ? `<div style="margin-bottom:4px;"><b style="color:#a7f3d0;">📝 Sinopsis Detail:</b> ${summary}</div>` : '') +
+    (bList.length ? `<div style="margin-bottom:4px;"><b style="color:#c4b5fd;">🎬 Alur Babak:</b><ul style="margin:2px 0 0 16px;padding:0;">${bList.map(b=>`<li>${b}</li>`).join('')}</ul></div>` : '') +
+    (tList.length ? `<div style="margin-bottom:3px;"><b style="color:#f472b6;">✨ Transformasi / Kutukan:</b> ${tList.join(' · ')}</div>` : '') +
+    (pList.length ? `<div><b style="color:#fbbf24;">📦 Kebutuhan Properti:</b> ${pList.join(', ')}</div>` : '') +
+    (lList.length ? `<div><b style="color:#38bdf8;">📍 Latar Tempat Kejadian:</b> ${lList.join(', ')}</div>` : '');
+}
+
+async function exportToRemotion() {
+  if (!state.shots.length) buildShotsFromScript();
+  showLoading('Kirim ke Remotion Studio', 'Menulis drama-data.json (+ salin voiceover.wav kalau ada)...');
+  try {
+    const res = await fetch('/api/c2d/export_remotion', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({
+        title: $('outTitle').value || $('topic').value.slice(0, 48) || 'Drama Remotion',
+        chars: state.chars,
+        shots: state.shots,
+      }),
+    });
+    const d = await res.json();
+    if (d.ok) {
+      log(`Terkirim ke Remotion Studio (${d.shots} shot, ${d.chars} tokoh${d.has_audio?' + voiceover.wav':''})!`);
+      finishLoading(true, `Berhasil dikirim ke remotion-studio/src/drama-data.json!\n${d.shots} shot · ${d.chars} tokoh${d.has_audio?' · + voiceover.wav':''}\n\nJalankan di PowerShell:\ncd remotion-studio; npm.cmd run dev`);
+    } else finishLoading(false, d.error || 'Gagal export ke Remotion.');
+  } catch (e) { finishLoading(false, e.message); }
+}
+
+async function generateConcept() {
+  const th = $('theme').value;
+  showLoading('Generate AI Konsep & Karakter', `Menyusun cerita detail, alur babak, karakteristik tokoh, kebutuhan properti & lokasi (Tema: ${th})...`);
+  try {
+    const res = await fetch('/api/c2d/generate_concept', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({ theme:th, topic:$('topic').value, duration:Math.round(Number($('duration').value||1)*60) }),
+    });
+    const d = await res.json();
+    if (d.ok) {
+      $('topic').value = d.topic;
+      state.props = Array.isArray(d.props) ? d.props : [];
+      state.locations = Array.isArray(d.locations) ? d.locations : [];
+      state.summary = d.summary || '';
+      state.plot_beats = Array.isArray(d.plot_beats) ? d.plot_beats : [];
+      state.transformations = Array.isArray(d.transformations) ? d.transformations : [];
+      renderConceptMeta(state.props, state.locations, state.summary, state.plot_beats, state.transformations);
+      if (d.world && [...$('worldPreset').options].some(o => o.value === d.world)) $('worldPreset').value = d.world;
+      if (Array.isArray(d.chars) && d.chars.length) {
+        state.chars = d.chars.map((c, i) => ({ ...c, id: c.id || ('c'+i), x: 0 }));
+        texCache.clear(); renderCharList(); rebuildCharMeshes();
+      }
+      scheduleDraftSave();
+      const extraInfo = `${state.props.length ? ` · ${state.props.length} properti` : ''}${state.locations.length ? ` · ${state.locations.length} lokasi` : ''}`;
+      log(`Konsep detail & ${state.chars.length} tokoh selesai${extraInfo} (${d.source})!`);
+      finishLoading(true, `Konsep detail & ${state.chars.length} karakter (beserta alur babak, suara unik, properti & lokasi) siap (${d.source})!`, 1400);
+    } else {
+      finishLoading(false, d.error || 'Gagal generate konsep.');
+    }
+  } catch (e) {
+    finishLoading(false, e.message);
+  }
+}
+
+async function generateScript() {
+  const multi = $('scriptMode') ? ($('scriptMode').value === 'multi') : true;
+  showLoading('Generate Naskah Konten', multi ? 'Menyusun naskah multi-suara (Narator + dialog tiap karakter)...' : 'Sedang menyusun teks narasi bersih orang ketiga...');
+  log(multi ? 'Membuat naskah multi-suara...' : 'Membuat naskah clean orang ketiga...');
+  try {
+    const chars = state.chars.map(c => c.name).join(' vs ');
+    const res = await fetch('/api/c2d/generate_script', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ topic:$('topic').value, duration:Math.round(Number($('duration').value||1)*60), characters:chars, tone:$('tone').value, multi_voice:multi }) });
+    const d = await res.json();
+    if (d.ok) {
+      $('scriptBox').value = d.script; syncVoText();
+      log(`Naskah selesai (${d.source})!`);
+      finishLoading(true, `Naskah selesai dibuat (${d.source})!`, 1200);
+    } else {
+      log('Error: ' + (d.error || 'gagal'));
+      finishLoading(false, d.error || 'Gagal membuat naskah.');
+    }
+  } catch (e) {
+    log('Error: ' + e.message);
+    finishLoading(false, e.message);
+  }
+}
+
+async function generateVo() {
+  showLoading('Generate Voice Over (TTS)', 'Membuat audio suara & mengekstrak timeline.json (RMS lip-sync + timestamps)...');
+  log('Membuat Voice Over & timeline.json...');
+  try {
+    const res = await fetch('/api/c2d/generate_vo', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ text:$('cleanVo').textContent, engine:$('voEngine').value, voice:$('voVoice').value, chars:state.chars }) });
+    const d = await res.json();
+    if (d.ok) {
+      state.timeline = d.timeline;
+      $('voPlayerWrap').style.display = 'flex';
+      $('voAudio').src = d.audio_url + '?t=' + Date.now();
+      $('tlInfo').textContent = `timeline.json siap (${d.engine}): ${d.timeline.duration}s · ${d.timeline.total_frames} frame · ${d.timeline.words.length} kata`;
+      log(`VO selesai (${d.engine})! Durasi ${d.timeline.duration}s.`);
+      finishLoading(true, `Voice Over & timeline.json selesai!\nEngine: ${d.engine}\nDurasi: ${d.timeline.duration}s · ${d.timeline.words.length} kata.`, 1600);
+    } else {
+      const m = d.message || d.error || 'VO gagal';
+      log(m);
+      finishLoading(false, m);
+    }
+  } catch (e) {
+    log('Error: ' + e.message);
+    finishLoading(false, e.message);
+  }
+}
+
+async function renderFinalMp4() {
+  if (!state.shots.length) buildShotsFromScript();
+  const [rw, rh] = $('renderRes').value.split('x').map(Number);
+  outCv.width = state.ratio === '9:16' ? rw : rh;
+  outCv.height = state.ratio === '9:16' ? rh : rw;
+  R.setSize(outCv.width, outCv.height, false); cam.aspect = outCv.width / outCv.height; cam.updateProjectionMatrix();
+
+  const fps = 30, dur = state.timeline?.duration || totalDuration(); // full durasi VO, tidak dipotong 30 detik!
+  const totalFrames = Math.ceil(dur * fps);
+  $('btnRenderMp4').disabled = true; $('renderMsg').textContent = `Menyiapkan ${totalFrames} frame...`;
+  showLoading('Render Video Final MP4', `Menyiapkan ${totalFrames} frame deterministik (30fps)...`);
+
+  try {
+    const st = await (await fetch('/api/c2d/render_mp4_start', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ width:outCv.width, height:outCv.height, fps, title:$('outTitle').value }) })).json();
+    if (!st.ok) throw new Error(st.error || 'Gagal mulai sesi');
+    // Batch upload 15 frame per HTTP POST -> jauh lebih cepat untuk render 10+ menit!
+    const BATCH = 15;
+    let buf = [];
+    for (let f = 0; f < totalFrames; f++) {
+      renderAtTime(f / fps);
+      buf.push({ frame_index: f, data_url: outCv.toDataURL('image/jpeg', 0.9) });
+      if (buf.length >= BATCH || f === totalFrames - 1) {
+        await fetch('/api/c2d/render_mp4_batch', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ session_id:st.session_id, frames:buf }) });
+        buf = [];
+        const pct = Math.round(((f + 1) / totalFrames) * 100);
+        $('renderBar').style.width = pct + '%';
+        $('renderMsg').textContent = `Merender frame ${f+1}/${totalFrames} (${pct}%)...`;
+        updateLoading(`Merender frame ${f+1}/${totalFrames} (${pct}%)...`);
+      }
+    }
+    updateLoading('Menggabungkan frame + VO + BGM dengan FFmpeg...');
+    const fin = await (await fetch('/api/c2d/render_mp4_finish', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({
+        session_id:st.session_id,
+        bgm:$('renderBgm').value,
+        enable_sfx:$('enableSfx').checked,
+        shots:state.shots,
+        split_seconds:Number($('splitParts').value||0),
+        part_overlay:$('partOverlay').checked,
+        overlay_title:$('overlayTitle').value || $('outTitle').value,
+      }),
+    })).json();
+    if (!fin.ok) throw new Error(fin.error || 'Encode FFmpeg gagal');
+    $('finalWrap').style.display = 'flex';
+    $('finalVideo').src = fin.video_url + '?t=' + Date.now();
+    $('finalDl').href = fin.video_url;
+    const pWrap = $('partsLinks'); pWrap.innerHTML = '';
+    if (Array.isArray(fin.parts) && fin.parts.length) {
+      fin.parts.forEach(p => {
+        const a = document.createElement('a');
+        a.href = p.url; a.download = p.name;
+        a.style.cssText = 'background:#1e293b;border:1px solid #334155;color:#fde047;padding:6px 10px;border-radius:7px;font-size:11.5px;text-decoration:none;font-weight:700;';
+        a.textContent = `⬇ Part ${p.part}`;
+        pWrap.appendChild(a);
+      });
+    }
+    $('renderMsg').textContent = `SELESAI! ${fin.output_path}` + (fin.parts?.length ? ` (+ ${fin.parts.length} part)` : '');
+    log(`Render MP4 final selesai: ${fin.output_path}`);
+    finishLoading(true, `Render MP4 selesai (${fin.frames} frame)${fin.parts?.length ? ' + ' + fin.parts.length + ' Part TikTok!' : '!'}\n${fin.output_path}`);
+  } catch (e) {
+    $('renderMsg').textContent = 'Error: ' + e.message;
+    finishLoading(false, e.message);
+  } finally {
+    $('btnRenderMp4').disabled = false;
+  }
+}
+
+async function loadState() {
+  const d = await (await fetch('/api/state')).json();
+  $('liveToggle').checked = !d.mock_mode;
+  $('modeLbl').textContent = d.mock_mode ? 'MOCK (0-Token)' : 'LIVE GEMINI API';
+  $('modePill').className = 'pill ' + (d.mock_mode ? 'mock' : 'live');
+  $('modePill').textContent = d.mock_mode ? 'MOCK_MODE AKTIF' : 'LIVE GEMINI API';
+  const ts = d.tts_status || {};
+  $('metaInfo').innerHTML = `TTS: Edge ${ts.edge?'✓':'✕'} · Gemini ${ts.gemini?'✓':'✕'} · Piper ${ts.piper?'✓':'–'} · Kokoro ${ts.kokoro?'✓':'–'}`;
+  const bSel = $('renderBgm');
+  if (bSel && bSel.options.length <= 1) {
+    (d.bgm_list || []).forEach(b => { const o = document.createElement('option'); o.value = b.name; o.textContent = b.name; bSel.appendChild(o); });
+  }
+}
+$('liveToggle').onchange = async () => { await fetch('/api/toggle_mode', { method:'POST', headers:{'Content-Type':'application/json'}, body:'{}' }); await loadState(); };
+
+// ---------- AUTO-SAVE DRAFT (Anti Hilang Saat Refresh) ----------
+let draftTimer = null;
+function scheduleDraftSave() {
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(() => {
+    fetch('/api/c2d/draft', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({
+        theme: $('theme').value, ratio: $('ratio').value, duration: $('duration').value,
+        tone: $('tone').value, worldPreset: $('worldPreset').value, topic: $('topic').value,
+        script: $('scriptBox').value, chars: state.chars, shots: state.shots, timeline: state.timeline,
+        props: state.props || [], locations: state.locations || [],
+        summary: state.summary || '', plot_beats: state.plot_beats || [], transformations: state.transformations || [],
+      }),
+    }).catch(()=>{});
+  }, 600);
+}
+['theme','ratio','duration','tone','worldPreset','topic','scriptBox'].forEach(id => {
+  const el = $(id); if (el) el.addEventListener('change', scheduleDraftSave);
+});
+$('scriptBox').addEventListener('input', scheduleDraftSave);
+$('topic').addEventListener('input', scheduleDraftSave);
+
+async function restoreDraft() {
+  try {
+    const r = await (await fetch('/api/c2d/draft')).json();
+    const dr = r.draft; if (!dr) return;
+    if (dr.theme) $('theme').value = dr.theme;
+    if (dr.ratio) $('ratio').value = dr.ratio;
+    if (dr.duration) $('duration').value = dr.duration;
+    if (dr.tone) $('tone').value = dr.tone;
+    if (dr.worldPreset) $('worldPreset').value = dr.worldPreset;
+    if (dr.topic) $('topic').value = dr.topic;
+    if (dr.script) $('scriptBox').value = dr.script;
+    if (Array.isArray(dr.chars) && dr.chars.length) state.chars = dr.chars;
+    if (Array.isArray(dr.shots) && dr.shots.length) state.shots = dr.shots;
+    if (dr.timeline) state.timeline = dr.timeline;
+    if (Array.isArray(dr.props)) state.props = dr.props;
+    if (Array.isArray(dr.locations)) state.locations = dr.locations;
+    if (dr.summary) state.summary = dr.summary;
+    if (Array.isArray(dr.plot_beats)) state.plot_beats = dr.plot_beats;
+    if (Array.isArray(dr.transformations)) state.transformations = dr.transformations;
+    renderConceptMeta(state.props, state.locations, state.summary, state.plot_beats, state.transformations);
+    log('Draft proyek sebelumnya otomatis dipulihkan!');
+  } catch (e) {}
+}
+
+let customAssets = { head:{}, extra:{}, hand:{}, action:{}, world:{}, prop:{} };
+
+function registerCustomWorldOption(key) {
+  if (!WORLDS.includes(key)) WORLDS.push(key);
+  const sel = $('worldPreset');
+  if (sel && ![...sel.options].some(o => o.value === key)) {
+    const o = document.createElement('option');
+    o.value = key; o.textContent = `🌍 ${key.replace(/_/g, ' ')}`;
+    sel.appendChild(o);
+  }
+}
+
+async function autoGenerateStoryWorlds() {
+  showLoading('Auto Generate Dunia 3D', 'Membaca kebutuhan topik & naskah, lalu membuat 2–4 lokasi 3D sekaligus...');
+  try {
+    const res = await fetch('/api/c2d/generate_worlds', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({ topic:$('topic').value, script:$('scriptBox').value, theme:$('theme').value }),
+    });
+    const d = await res.json();
+    if (d.ok) {
+      customAssets = { head:{}, extra:{}, hand:{}, action:{}, world:{}, prop:{}, ...d.assets };
+      (d.created || []).forEach(k => registerCustomWorldOption(k));
+      if (d.created && d.created.length) $('worldPreset').value = d.created[0];
+      renderShotList();
+      worldGroup.userData.key = ''; renderAtTime(state.playT);
+      log(`Auto-generate ${d.created.length} dunia 3D: ${d.created.join(', ')} (${d.source})!`);
+      finishLoading(true, `Berhasil membuat ${d.created.length} dunia 3D sesuai cerita:\n${d.created.join(', ')}\n(${d.source})`, 1600);
+    } else finishLoading(false, d.error || 'Gagal generate dunia.');
+  } catch (e) { finishLoading(false, e.message); }
+}
+
+async function quickGenerateWorld() {
+  const name = prompt('Nama dunia 3D baru (mis. pasar_tradisional, pantai_sore, goa_misteri):', '');
+  if (!name || !name.trim()) return;
+  $('customCat').value = 'world';
+  $('customName').value = name.trim();
+  $('customDesc').value = $('topic').value.slice(0, 120) || name.trim();
+  await generateCustomAsset();
+}
+
+async function loadCustomAssets() {
+  try {
+    const d = await (await fetch('/api/c2d/custom_assets')).json();
+    if (d.ok && d.assets) {
+      customAssets = { head:{}, extra:{}, hand:{}, action:{}, world:{}, prop:{}, ...d.assets };
+      Object.keys(customAssets.head).forEach(k => { if (!HEAD_ITEMS.includes(k)) HEAD_ITEMS.push(k); });
+      Object.keys(customAssets.extra).forEach(k => { if (!EXTRA_ITEMS.includes(k)) EXTRA_ITEMS.push(k); });
+      Object.keys(customAssets.hand).forEach(k => { if (!HAND_ITEMS.includes(k)) HAND_ITEMS.push(k); });
+      Object.keys(customAssets.action).forEach(k => { if (!ACTIONS.includes(k)) ACTIONS.push(k); });
+      Object.keys(customAssets.world).forEach(k => registerCustomWorldOption(k));
+      Object.keys(customAssets.prop).forEach(k => { if (!PROP_ITEMS.includes(k)) PROP_ITEMS.push(k); });
+    }
+  } catch (e) {}
+}
+
+async function generateCustomAsset() {
+  const cat = $('customCat').value, name = $('customName').value.trim(), desc = $('customDesc').value.trim();
+  if (!name) { finishLoading(false, 'Isi nama aset dulu (mis. tameng_kayu).'); return; }
+  showLoading(`Generate Aset (${cat})`, `Membuat "${name}" & menyimpan permanen ke database...`);
+  try {
+    const res = await fetch('/api/c2d/generate_asset', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ category:cat, name, description:desc }) });
+    const d = await res.json();
+    if (d.ok) {
+      customAssets = { head:{}, extra:{}, hand:{}, action:{}, world:{}, prop:{}, ...d.assets };
+      if (cat === 'world') {
+        registerCustomWorldOption(d.name);
+        $('worldPreset').value = d.name;
+      } else if (cat === 'prop') {
+        if (!PROP_ITEMS.includes(d.name)) PROP_ITEMS.push(d.name);
+        propTexCache.delete(d.name);
+      } else {
+        const arr = cat==='head' ? HEAD_ITEMS : cat==='extra' ? EXTRA_ITEMS : cat==='hand' ? HAND_ITEMS : ACTIONS;
+        if (!arr.includes(d.name)) arr.push(d.name);
+      }
+      $('customName').value = ''; $('customDesc').value = '';
+      texCache.clear(); renderCharList(); renderShotList();
+      if (cat === 'world') { worldGroup.userData.key = ''; renderAtTime(state.playT); }
+      log(`Aset "${d.name}" (${cat}) tersimpan di database (${d.source})!`);
+      finishLoading(true, `Aset "${d.name}" (${cat}) berhasil dibuat & masuk database (${d.source})!`, 1300);
+    } else finishLoading(false, d.error || 'Gagal generate aset.');
+  } catch (e) { finishLoading(false, e.message); }
+}
+
+(async () => {
+  initThree();
+  await loadCustomAssets();
+  await restoreDraft();
+  renderCharList();
+  rebuildCharMeshes();
+  syncVoText();
+  if (state.shots.length) renderShotList(); else buildShotsFromScript();
+  applyRatio();
+  loadState();
+})();
+</script>
+</body>
+</html>
