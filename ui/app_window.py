@@ -14,6 +14,7 @@ from core.storage import StudioStorage
 from core.video_editor import VideoEditor
 from ui.view_episode_studio import EpisodeStudioView
 from ui.view_history import HistoryView
+from ui.view_merge_studio import MergeStudioView
 from ui.view_talent_bank import TalentBankView
 
 
@@ -62,7 +63,7 @@ class StudioApp(ctk.CTk):
         sidebar.grid(row=0, column=0, sticky="nsew")
         sidebar.grid_propagate(False)
         sidebar.grid_columnconfigure(0, weight=1)
-        sidebar.grid_rowconfigure(4, weight=1)
+        sidebar.grid_rowconfigure(5, weight=1)
 
         # Brand Header
         brand = ctk.CTkFrame(sidebar, fg_color="transparent")
@@ -88,6 +89,7 @@ class StudioApp(ctk.CTk):
             ("talent_bank", "1.  Talent Bank (Aktor)"),
             ("episode_studio", "2.  Episode Studio"),
             ("history", "3.  Riwayat & Output"),
+            ("merge_studio", "4.  Merge Studio"),
         ]
         for row_idx, (key, label) in enumerate(nav_items, start=1):
             btn = ctk.CTkButton(
@@ -104,7 +106,7 @@ class StudioApp(ctk.CTk):
 
         # Bottom Runtime Status Card
         status_card = ctk.CTkFrame(sidebar, fg_color="#1E293B", corner_radius=12)
-        status_card.grid(row=5, column=0, sticky="ew", padx=14, pady=16)
+        status_card.grid(row=6, column=0, sticky="ew", padx=14, pady=16)
         status_card.grid_columnconfigure(0, weight=1)
 
         ctk.CTkLabel(
@@ -172,6 +174,8 @@ class StudioApp(ctk.CTk):
         self.talent_view = TalentBankView(
             master=self.content_area,
             storage=self.storage,
+            config=self.config,
+            get_mock_mode=self.is_mock_mode,
             on_actors_changed=self._on_actors_changed,
         )
         self.studio_view = EpisodeStudioView(
@@ -194,11 +198,17 @@ class StudioApp(ctk.CTk):
             on_open_in_studio=self._open_project_in_studio,
             on_projects_changed=self._on_projects_changed,
         )
+        self.merge_view = MergeStudioView(
+            master=self.content_area,
+            config=self.config,
+            video_editor=self.video_editor,
+        )
 
         self.views: dict[str, ctk.CTkFrame] = {
             "talent_bank": self.talent_view,
             "episode_studio": self.studio_view,
             "history": self.history_view,
+            "merge_studio": self.merge_view,
         }
         for view in self.views.values():
             view.grid(row=0, column=0, sticky="nsew")

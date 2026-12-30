@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import base64
+import threading
+import time
 from pathlib import Path
 from tkinter import filedialog, messagebox
 from typing import Callable, Optional
@@ -9,7 +12,8 @@ from typing import Callable, Optional
 import customtkinter as ctk
 from PIL import Image, ImageOps
 
-from core.schemas import ActorProfile, slugify_id
+from core.config import AppConfig
+from core.schemas import VISUAL_STYLE_PRESETS, ActorProfile, slugify_id
 from core.storage import StudioStorage
 
 VOICE_PRESETS = [
@@ -31,16 +35,21 @@ class TalentBankView(ctk.CTkFrame):
         self,
         master: ctk.CTkBaseClass,
         storage: StudioStorage,
+        config: Optional[AppConfig] = None,
+        get_mock_mode: Optional[Callable[[], bool]] = None,
         on_actors_changed: Optional[Callable[[], None]] = None,
     ) -> None:
         super().__init__(master, fg_color="transparent")
         self.storage = storage
+        self.config = config
+        self.get_mock_mode = get_mock_mode
         self.on_actors_changed = on_actors_changed
 
         self.selected_actor_id: Optional[str] = None
         self.pending_front_path: Optional[Path] = None
         self.pending_full_body_path: Optional[Path] = None
         self.remove_full_body_flag: bool = False
+        self._ai_generating: bool = False
         self._thumb_refs: list[ctk.CTkImage] = []
         self._preview_front_img: Optional[ctk.CTkImage] = None
         self._preview_full_img: Optional[ctk.CTkImage] = None
@@ -143,9 +152,31 @@ class TalentBankView(ctk.CTkFrame):
         img_panel.grid_columnconfigure(0, weight=1)
         img_panel.grid_columnconfigure(1, weight=1)
 
+        # Style Visual Picker for AI Actor Generation
+        self._style_label_to_key = {v["label"]: k for k, v in VISUAL_STYLE_PRESETS.items()}
+        style_bar = ctk.CTkFrame(img_panel, fg_color="#111827", corner_radius=8)
+        style_bar.grid(row=0, column=0, columnspan=2, sticky="ew", padx=12, pady=(12, 0))
+        ctk.CTkLabel(
+            style_bar,
+            text="Style Visual (Generate AI):",
+            font=ctk.CTkFont(size=12, weight="bold"),
+            text_color="#FDE68A",
+        ).pack(side="left", padx=(12, 8), pady=8)
+        self.ai_style_menu = ctk.CTkOptionMenu(
+            style_bar,
+            values=list(self._style_label_to_key.keys()),
+            width=280,
+            height=30,
+            fg_color="#374151",
+            button_color="#4F46E5",
+            button_hover_color="#4338CA",
+        )
+        self.ai_style_menu.set(VISUAL_STYLE_PRESETS["realistic_human"]["label"])
+        self.ai_style_menu.pack(side="left", padx=(0, 12), pady=8)
+
         # Front Face Card
         front_card = ctk.CTkFrame(img_panel, fg_color="#111827", corner_radius=8)
-        front_card.grid(row=0, column=0, sticky="nsew", padx=(12, 6), pady=12)
+        front_card.grid(row=1, column=0, sticky="nsew", padx=(12, 6), pady=12)
         ctk.CTkLabel(
             front_card,
             text="Referensi Wajah Utama (front.png) *",
@@ -164,8 +195,10 @@ class TalentBankView(ctk.CTkFrame):
         self.front_preview_lbl.pack(pady=4)
         front_btns = ctk.CTkFrame(front_card, fg_color="transparent")
         front_btns.pack(pady=(6, 10))
+        front_row1 = ctk.CTkFrame(front_btns, fg_color="transparent")
+        front_row1.pack()
         ctk.CTkButton(
-            front_btns,
+            front_row1,
             text="Pilih File...",
             width=96,
             height=28,
@@ -174,7 +207,7 @@ class TalentBankView(ctk.CTkFrame):
             command=self._pick_front_image,
         ).pack(side="left", padx=4)
         ctk.CTkButton(
-            front_btns,
+            front_row1,
             text="Buat Mock",
             width=96,
             height=28,
@@ -182,10 +215,20 @@ class TalentBankView(ctk.CTkFrame):
             hover_color="#4338CA",
             command=lambda: self._generate_mock_image("front"),
         ).pack(side="left", padx=4)
+        self.front_ai_btn = ctk.CTkButton(
+            front_btns,
+            text="Generate AI (Wajah)",
+            width=200,
+            height=28,
+            fg_color="#059669",
+            hover_color="#047857",
+            command=lambda: self._generate_ai_image("front"),
+        )
+        self.front_ai_btn.pack(pady=(6, 0))
 
         # Full Body Card
         full_card = ctk.CTkFrame(img_panel, fg_color="#111827", corner_radius=8)
-        full_card.grid(row=0, column=1, sticky="nsew", padx=(6, 12), pady=12)
+        full_card.grid(row=1, column=1, sticky="nsew", padx=(6, 12), pady=12)
         ctk.CTkLabel(
             full_card,
             text="Referensi Tubuh / Outfit (full_body.png — Opsional)",
@@ -204,8 +247,10 @@ class TalentBankView(ctk.CTkFrame):
         self.full_preview_lbl.pack(pady=4)
         full_btns = ctk.CTkFrame(full_card, fg_color="transparent")
         full_btns.pack(pady=(6, 10))
+        full_row1 = ctk.CTkFrame(full_btns, fg_color="transparent")
+        full_row1.pack()
         ctk.CTkButton(
-            full_btns,
+            full_row1,
             text="Pilih File...",
             width=82,
             height=28,
@@ -214,7 +259,7 @@ class TalentBankView(ctk.CTkFrame):
             command=self._pick_full_body_image,
         ).pack(side="left", padx=3)
         ctk.CTkButton(
-            full_btns,
+            full_row1,
             text="Buat Mock",
             width=82,
             height=28,
@@ -223,7 +268,7 @@ class TalentBankView(ctk.CTkFrame):
             command=lambda: self._generate_mock_image("full_body"),
         ).pack(side="left", padx=3)
         ctk.CTkButton(
-            full_btns,
+            full_row1,
             text="Hapus",
             width=64,
             height=28,
@@ -231,6 +276,16 @@ class TalentBankView(ctk.CTkFrame):
             hover_color="#991B1B",
             command=self._clear_full_body_image,
         ).pack(side="left", padx=3)
+        self.full_ai_btn = ctk.CTkButton(
+            full_btns,
+            text="Generate AI (dari Referensi Wajah)",
+            width=240,
+            height=28,
+            fg_color="#059669",
+            hover_color="#047857",
+            command=lambda: self._generate_ai_image("full_body"),
+        )
+        self.full_ai_btn.pack(pady=(6, 0))
 
         # --- Text Inputs ---
         self.name_entry = self._add_labeled_entry(right, 2, 0, "Nama Aktor *", "mis. Raka Pratama")
@@ -483,20 +538,21 @@ class TalentBankView(ctk.CTkFrame):
                 with Image.open(image_path) as im:
                     fitted = ImageOps.fit(im.convert("RGB"), (160, 160), Image.Resampling.LANCZOS)
                     ctk_img = ctk.CTkImage(light_image=fitted, dark_image=fitted, size=(160, 160))
+                label.configure(image=ctk_img, text="")
                 if variant == "front":
                     self._preview_front_img = ctk_img
                 else:
                     self._preview_full_img = ctk_img
-                label.configure(image=ctk_img, text="")
                 return
             except Exception:
                 pass
+        label.configure(image=None)
         if variant == "front":
             self._preview_front_img = None
-            label.configure(image=None, text="Belum ada foto wajah\n(Wajib)")
+            label.configure(text="Belum ada foto wajah\n(Wajib)")
         else:
             self._preview_full_img = None
-            label.configure(image=None, text="Opsional")
+            label.configure(text="Opsional")
 
     def _pick_front_image(self) -> None:
         path_str = filedialog.askopenfilename(
@@ -540,6 +596,194 @@ class TalentBankView(ctk.CTkFrame):
             self.remove_full_body_flag = False
         self._set_preview_image(generated_path, variant=variant)
         self.status_lbl.configure(text=f"Portrait mock ({variant}) siap disimpan.", text_color="#60A5FA")
+
+    def _get_active_front_reference(self) -> Optional[Path]:
+        if self.pending_front_path and self.pending_front_path.exists():
+            return self.pending_front_path
+        if self.selected_actor_id:
+            front_path = self.storage.get_actor_front_path(self.selected_actor_id)
+            if front_path and front_path.exists():
+                return front_path
+        return None
+
+    def _generate_ai_image(self, variant: str) -> None:
+        if self._ai_generating:
+            return
+        if not self.config or not self.config.gemini_api_key:
+            messagebox.showwarning(
+                "API Key Belum Diisi",
+                "GEMINI_API_KEY belum diisi di file .env.\nIsi API key terlebih dahulu untuk menggunakan Generate AI.",
+            )
+            return
+
+        name = self.name_entry.get().strip()
+        archetype = self.archetype_entry.get().strip()
+        age_gender = self.age_gender_entry.get().strip()
+        visual_anchor = self.visual_anchor_box.get("1.0", "end").strip()
+        outfit = self.outfit_entry.get().strip()
+        notes = self.notes_entry.get().strip()
+
+        if not any((visual_anchor, name, archetype, age_gender, outfit, notes)):
+            messagebox.showwarning(
+                "Data Aktor Kurang",
+                "Isi minimal salah satu deskripsi aktor (Nama, Peran, Usia & Gender, Visual Anchor, Outfit, atau Catatan) sebelum Generate AI.",
+            )
+            return
+
+        is_mock = self.get_mock_mode() if self.get_mock_mode else self.config.mock_mode
+        if is_mock:
+            proceed = messagebox.askyesno(
+                "Mock Mode Masih Aktif",
+                "Saat ini Mock Mode sedang aktif.\n"
+                "Generate AI akan memanggil Gemini API sungguhan (memakai kuota API).\n\n"
+                "Lanjutkan generate gambar aktor dengan AI?",
+            )
+            if not proceed:
+                return
+
+        front_ref = self._get_active_front_reference() if variant == "full_body" else None
+        if variant == "full_body" and not front_ref:
+            proceed_no_ref = messagebox.askyesno(
+                "Belum Ada Referensi Wajah",
+                "Foto wajah (front.png) belum tersedia untuk dikunci sebagai referensi.\n"
+                "Tetap generate full_body.png hanya dari teks Visual Anchor?",
+            )
+            if not proceed_no_ref:
+                return
+
+        details_parts = []
+        if name:
+            details_parts.append(f"Character name: {name}.")
+        if age_gender:
+            details_parts.append(f"Demographics: {age_gender}.")
+        if archetype:
+            details_parts.append(f"Role/archetype: {archetype}.")
+        if visual_anchor:
+            details_parts.append(f"Fixed physical appearance (visual anchor): {visual_anchor}.")
+        if outfit:
+            details_parts.append(f"Default outfit: {outfit}.")
+        if notes:
+            details_parts.append(f"Additional character description: {notes}.")
+        details_text = " ".join(details_parts)
+
+        selected_style_label = self.ai_style_menu.get()
+        style_key = self._style_label_to_key.get(selected_style_label, "realistic_human")
+        style_prompt = VISUAL_STYLE_PRESETS[style_key]["prompt"]
+
+        if variant == "front":
+            prompt = (
+                f"Visual style: {style_prompt}. "
+                "Clean studio character reference portrait (head and shoulders, facing directly toward camera, "
+                "neutral relaxed expression, soft even studio lighting, plain light gray background). "
+                f"{details_text} "
+                "Sharp focus, consistent symmetrical features, ideal as a master face reference for video production. "
+                "No text, no watermarks, no borders."
+            )
+            aspect_ratio = "1:1"
+        else:
+            ref_clause = (
+                "Maintain exact facial likeness, hair, skin tone, and identity from the attached reference portrait. "
+                if front_ref
+                else ""
+            )
+            prompt = (
+                f"Visual style: {style_prompt}. "
+                "Clean studio full-body character reference photo, standing upright facing camera from head to toe "
+                "on a plain light gray studio background with soft even lighting. "
+                f"{ref_clause}{details_text} "
+                "Natural posture, clear outfit silhouette and shoes visible, ideal as a consistent actor reference sheet. "
+                "No text, no watermarks, no borders."
+            )
+            aspect_ratio = "3:4"
+
+        self._ai_generating = True
+        self.front_ai_btn.configure(state="disabled")
+        self.full_ai_btn.configure(state="disabled")
+        label_target = "wajah (front.png)" if variant == "front" else "full body (full_body.png)"
+        self.status_lbl.configure(
+            text=f"Sedang generate AI {label_target} [{selected_style_label}] via {self.config.gemini_image_model}...",
+            text_color="#FBBF24",
+        )
+
+        api_key = self.config.gemini_api_key
+        model_name = self.config.gemini_image_model
+        out_dir = self.storage.config.talent_bank_dir / "_temp"
+
+        def worker() -> None:
+            started = time.perf_counter()
+            try:
+                from google import genai
+
+                client = genai.Client(
+                    api_key=api_key,
+                    http_options={"api_version": "v1beta", "timeout": 300_000},
+                )
+                input_parts: list[dict] = []
+                if front_ref and front_ref.exists():
+                    b64 = base64.b64encode(front_ref.read_bytes()).decode("utf-8")
+                    mime = "image/jpeg" if front_ref.suffix.lower() in (".jpg", ".jpeg") else "image/png"
+                    input_parts.append({"type": "image", "mime_type": mime, "data": b64})
+                input_parts.append({"type": "text", "text": prompt})
+
+                interaction = client.interactions.create(
+                    model=model_name,
+                    input=input_parts,
+                    response_modalities=["image"],
+                    response_format={
+                        "type": "image",
+                        "aspect_ratio": aspect_ratio,
+                        "image_size": "1K",
+                    },
+                )
+                if not interaction.output_image or not interaction.output_image.data:
+                    raise RuntimeError(f"Model gambar {model_name} tidak mengembalikan gambar.")
+
+                out_dir.mkdir(parents=True, exist_ok=True)
+                slug = slugify_id(name or "actor", fallback="actor")
+                out_path = out_dir / f"{slug}_{variant}_{int(time.time())}.png"
+                out_path.write_bytes(base64.b64decode(interaction.output_image.data))
+                elapsed = time.perf_counter() - started
+                self.after(
+                    0,
+                    lambda p=out_path, e=elapsed: self._on_ai_image_done(variant, p, None, bool(front_ref), e),
+                )
+            except Exception as exc:
+                err_msg = str(exc)
+                elapsed = time.perf_counter() - started
+                self.after(
+                    0,
+                    lambda m=err_msg, e=elapsed: self._on_ai_image_done(variant, None, m, bool(front_ref), e),
+                )
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_ai_image_done(
+        self,
+        variant: str,
+        out_path: Optional[Path],
+        error: Optional[str],
+        used_ref: bool,
+        elapsed: float = 0.0,
+    ) -> None:
+        self._ai_generating = False
+        self.front_ai_btn.configure(state="normal")
+        self.full_ai_btn.configure(state="normal")
+        if error or out_path is None:
+            self.status_lbl.configure(text=f"Gagal generate gambar AI aktor ({elapsed:.1f}s).", text_color="#F87171")
+            messagebox.showerror("Generate AI Gagal", error or "Tidak ada gambar yang dikembalikan oleh API.")
+            return
+
+        if variant == "front":
+            self.pending_front_path = out_path
+        else:
+            self.pending_full_body_path = out_path
+            self.remove_full_body_flag = False
+        self._set_preview_image(out_path, variant=variant)
+        ref_note = " (terkunci ke referensi wajah)" if used_ref else ""
+        self.status_lbl.configure(
+            text=f"Gambar AI ({variant}){ref_note} selesai dalam {elapsed:.1f}s! Klik 'Simpan Aktor ke Talent Bank' untuk menyimpan permanen.",
+            text_color="#34D399",
+        )
 
     def _on_seed_samples(self) -> None:
         actors = self.storage.seed_sample_actors()

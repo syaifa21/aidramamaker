@@ -39,9 +39,20 @@ def cari_ffmpeg():
 def cari_browser():
     if os.environ.get("COZY_BROWSER"):
         return os.environ["COZY_BROWSER"]
-    for n in ("chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "chrome"):
+    for n in ("chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "chrome", "msedge"):
         if shutil.which(n):
             return shutil.which(n)
+    if os.name == "nt":
+        for p in (
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+            str(Path(os.environ.get("LOCALAPPDATA", "")) / "Google/Chrome/Application/chrome.exe"),
+            r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+            r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+            r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe",
+        ):
+            if p and Path(p).is_file():
+                return p
     akar = [os.environ.get("PLAYWRIGHT_BROWSERS_PATH"), "/opt/pw-browsers", str(Path.home() / ".cache/ms-playwright")]
     for a in filter(None, akar):
         for pola in ("chromium", "chromium-*/chrome-linux*/chrome", "chromium_headless_shell-*/chrome-*/*headless*shell"):

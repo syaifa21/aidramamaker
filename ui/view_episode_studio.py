@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog, messagebox
@@ -1274,7 +1275,7 @@ class EpisodeStudioView(ctk.CTkFrame):
                 self.director_instr_box.delete("1.0", "end")
                 self.director_instr_box.insert("1.0", data["director_instruction"])
 
-        self._run_background(task, done)
+        self._run_background(task, done, process_name="Auto-Generate Ide & Prompt")
 
     def _on_save_custom_theme(self) -> None:
         dialog = ctk.CTkInputDialog(
@@ -1451,7 +1452,19 @@ class EpisodeStudioView(ctk.CTkFrame):
         if not busy:
             self._sync_gate_buttons()
 
-    def _run_background(self, task_fn: Callable[[], object], on_success: Callable[[object], None]) -> None:
+    @staticmethod
+    def _format_duration(seconds: float) -> str:
+        if seconds < 60:
+            return f"{seconds:.1f}s"
+        mins, secs = divmod(seconds, 60)
+        return f"{int(mins)}m {secs:.1f}s"
+
+    def _run_background(
+        self,
+        task_fn: Callable[[], object],
+        on_success: Callable[[object], None],
+        process_name: str = "Proses",
+    ) -> None:
         if self._is_busy:
             messagebox.showinfo("Sedang Memproses", "Tunggu proses agent/render saat ini selesai terlebih dahulu.")
             return
@@ -1459,12 +1472,17 @@ class EpisodeStudioView(ctk.CTkFrame):
         self.progress_bar.set(0.05)
 
         def worker() -> None:
+            started = time.perf_counter()
+            self._append_log(f"▶ Mulai: {process_name}...")
             try:
                 result = task_fn()
+                elapsed = self._format_duration(time.perf_counter() - started)
+                self._append_log(f"⏱ Selesai: {process_name} ({elapsed})")
                 self.after(0, lambda r=result: on_success(r))
             except Exception as exc:
+                elapsed = self._format_duration(time.perf_counter() - started)
                 err_msg = str(exc)
-                self._append_log(f"ERROR: {err_msg}")
+                self._append_log(f"⏱ Gagal: {process_name} ({elapsed}) — {err_msg}")
                 self.after(0, lambda m=err_msg: messagebox.showerror("Pipeline Error", m))
             finally:
                 self.after(0, lambda: self._set_busy(False))
@@ -1916,8 +1934,9 @@ class EpisodeStudioView(ctk.CTkFrame):
     def _render_social_pack_view(self, pack: Optional[SocialMediaPack]) -> None:
         self.social_pack_box.delete("1.0", "end")
         if pack is None:
+            self.social_thumb_lbl.configure(image=None)
             self._social_thumb_img = None
-            self.social_thumb_lbl.configure(image=None, text="Preview Thumbnail YouTube (16:9) akan muncul di sini")
+            self.social_thumb_lbl.configure(text="Preview Thumbnail YouTube (16:9) akan muncul di sini")
             self.social_pack_box.insert(
                 "1.0",
                 "Klik 'Generate Social Pack & Thumbnail' untuk membuat judul SEO, caption, hashtag, dan thumbnail siap upload.",
@@ -1929,8 +1948,8 @@ class EpisodeStudioView(ctk.CTkFrame):
                 with Image.open(pack.thumbnail_16x9_path) as im:
                     fit = ImageOps.fit(im.convert("RGB"), (360, 202), Image.Resampling.LANCZOS)
                     cimg = ctk.CTkImage(light_image=fit, dark_image=fit, size=(360, 202))
-                    self._social_thumb_img = cimg
                     self.social_thumb_lbl.configure(image=cimg, text="")
+                    self._social_thumb_img = cimg
             except Exception:
                 pass
 
@@ -2011,7 +2030,7 @@ class EpisodeStudioView(ctk.CTkFrame):
             if self.on_projects_changed:
                 self.on_projects_changed()
 
-        self._run_background(task, done)
+        self._run_background(task, done, process_name="Agent 1 (Showrunner)")
 
     def _save_stage1_edits(self) -> bool:
         if not self.current_script:
@@ -2078,7 +2097,7 @@ class EpisodeStudioView(ctk.CTkFrame):
             if self.on_projects_changed:
                 self.on_projects_changed()
 
-        self._run_background(task, done)
+        self._run_background(task, done, process_name="Agent 2 (Director)")
 
     def _save_stage2_edits(self) -> bool:
         if not self.current_script:
@@ -2121,7 +2140,7 @@ class EpisodeStudioView(ctk.CTkFrame):
             self.current_script = updated  # type: ignore[assignment]
             self._refresh_all_stage_views()
 
-        self._run_background(task, done)
+        self._run_background(task, done, process_name="Generate First-Frames")
 
     def _selected_motion_mode(self) -> str:
         val = self.motion_mode_option.get()
@@ -2158,7 +2177,7 @@ class EpisodeStudioView(ctk.CTkFrame):
             if self.on_projects_changed:
                 self.on_projects_changed()
 
-        self._run_background(task, done)
+        self._run_background(task, done, process_name="Generate Clips & Audio")
 
     def _on_run_critic_qc(self) -> None:
         if not self.current_script:
@@ -2184,7 +2203,7 @@ class EpisodeStudioView(ctk.CTkFrame):
             self.current_script = updated  # type: ignore[assignment]
             self._refresh_all_stage_views()
 
-        self._run_background(task, done)
+        self._run_background(task, done, process_name="Critic Auto-QC")
 
     def _on_generate_all_assets(self) -> None:
         if not self.current_script:
@@ -2206,6 +2225,7 @@ class EpisodeStudioView(ctk.CTkFrame):
                     motion_mode=motion_mode,
                     progress_cb=lambda p, m: (self._set_progress(p, m), self._append_log(m)),
                 )
+            t_frames = time.perf_counter()
             self.producer.generate_all_frames(
                 script=script,
                 actor_map=actor_map,
@@ -2213,7 +2233,9 @@ class EpisodeStudioView(ctk.CTkFrame):
                 skip_existing=skip_existing,
                 progress_cb=lambda p, m: (self._set_progress(p * 0.35, m), self._append_log(m)),
             )
+            self._append_log(f"⏱ Sub-proses First-Frames: {self._format_duration(time.perf_counter() - t_frames)}")
             if run_qc:
+                t_qc = time.perf_counter()
                 self.critic.evaluate_and_refine_all(
                     script=script,
                     actor_map=actor_map,
@@ -2223,7 +2245,9 @@ class EpisodeStudioView(ctk.CTkFrame):
                     mock_mode=use_mock,
                     progress_cb=lambda p, m: (self._set_progress(0.35 + p * 0.15, m), self._append_log(m)),
                 )
-            return self.producer.generate_all_clips_and_audio(
+                self._append_log(f"⏱ Sub-proses Critic Auto-QC: {self._format_duration(time.perf_counter() - t_qc)}")
+            t_clips = time.perf_counter()
+            result = self.producer.generate_all_clips_and_audio(
                 script=script,
                 actor_map=actor_map,
                 mock_mode=use_mock,
@@ -2231,6 +2255,8 @@ class EpisodeStudioView(ctk.CTkFrame):
                 motion_mode=motion_mode,
                 progress_cb=lambda p, m: (self._set_progress(0.50 + p * 0.50, m), self._append_log(m)),
             )
+            self._append_log(f"⏱ Sub-proses Video Clips & Audio: {self._format_duration(time.perf_counter() - t_clips)}")
+            return result
 
         def done(updated: object) -> None:
             self.current_script = updated  # type: ignore[assignment]
@@ -2238,7 +2264,7 @@ class EpisodeStudioView(ctk.CTkFrame):
             if self.on_projects_changed:
                 self.on_projects_changed()
 
-        self._run_background(task, done)
+        self._run_background(task, done, process_name="Generate Semua Aset")
 
     def _on_regen_single_frame(self, scene_number: int) -> None:
         if not self.current_script:
@@ -2437,7 +2463,7 @@ class EpisodeStudioView(ctk.CTkFrame):
                 f"Durasi: {summary.duration_seconds:.1f} detik | Loudness -14 LUFS",
             )
 
-        self._run_background(task, done)
+        self._run_background(task, done, process_name="Render Video FFmpeg")
 
     def _on_generate_social_pack(self) -> None:
         if not self.current_script:
@@ -2462,7 +2488,7 @@ class EpisodeStudioView(ctk.CTkFrame):
             self._render_social_pack_view(pack)
             self._sync_gate_buttons()
 
-        self._run_background(task, done)
+        self._run_background(task, done, process_name="Generate Social Pack")
 
     def _copy_social_field(self, kind: str) -> None:
         pack = self._current_social_pack

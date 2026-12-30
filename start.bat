@@ -39,7 +39,7 @@ set "VENV_PY=%~dp0.venv\Scripts\python.exe"
 set "NEED_INSTALL=0"
 
 if not exist "%VENV_PY%" (
-    echo [1/4] Membuat virtual environment (.venv)...
+    echo [1/4] Membuat virtual environment ^(.venv^)...
     %PYTHON_CMD% -m venv ".venv"
     if errorlevel 1 (
         echo [ERROR] Gagal membuat virtual environment .venv.

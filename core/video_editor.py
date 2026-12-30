@@ -1486,3 +1486,215 @@ class VideoEditor:
         finally:
             if temp_dir.exists():
                 shutil.rmtree(temp_dir, ignore_errors=True)
+
+    # ------------------------------------------------------------------
+    # Merge Studio — Gabung Bahan Eksternal (Video/Gambar + VO + BGM)
+    # ------------------------------------------------------------------
+
+    def merge_external_assets(
+        self,
+        items: list[dict],
+        output_path: Path,
+        aspect_ratio: str = "9:16",
+        image_duration: float = 5.0,
+        transition_duration: float = 0.30,
+        bgm_path: Optional[Path] = None,
+        enable_loudnorm: bool = True,
+        watermark_text: str = "",
+        progress_cb: Optional[ProgressCallback] = None,
+    ) -> dict:
+        """Menggabungkan daftar video/gambar + VO opsional dari luar aplikasi menjadi 1 MP4 siap upload.
+
+        Setiap item berupa dict:
+          - `media_path`: Path atau str ke file video/gambar
+          - `audio_path`: Optional[Path | str] ke file VO per klip
+          - `duration`: Optional[float] override durasi untuk gambar
+        """
+        if not items:
+            raise ValueError("Daftar bahan merge masih kosong. Tambahkan minimal 1 video atau gambar.")
+
+        ok, info = self.check_ffmpeg_available()
+        if not ok:
+            raise RuntimeError(info)
+
+        def emit(pct: float, msg: str) -> None:
+            if progress_cb:
+                progress_cb(pct, msg)
+
+        width, height = (1080, 1920) if aspect_ratio == "9:16" else (1920, 1080)
+        image_exts = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
+
+        output_path = Path(output_path)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        temp_dir = output_path.parent / f"_merge_tmp_{int(output_path.stat().st_mtime) if output_path.exists() else 0}_{os.getpid()}"
+        if temp_dir.exists():
+            shutil.rmtree(temp_dir, ignore_errors=True)
+        temp_dir.mkdir(parents=True, exist_ok=True)
+
+        try:
+            segment_paths: list[Path] = []
+            segment_durations: list[float] = []
+            total = len(items)
+
+            for idx, item in enumerate(items, start=1):
+                media_path = Path(item["media_path"])
+                if not media_path.exists():
+                    raise FileNotFoundError(f"File bahan #{idx} tidak ditemukan: {media_path}")
+                audio_raw = item.get("audio_path")
+                audio_path = Path(audio_raw) if audio_raw else None
+                if audio_path and not audio_path.exists():
+                    raise FileNotFoundError(f"File VO #{idx} tidak ditemukan: {audio_path}")
+
+                emit(0.05 + 0.55 * ((idx - 1) / total), f"Menyiapkan klip {idx}/{total}: {media_path.name}...")
+                is_image = media_path.suffix.lower() in image_exts
+
+                if is_image:
+                    dur = float(item.get("duration") or image_duration or 5.0)
+                    if audio_path:
+                        vo_dur = self.probe_duration(audio_path)
+                        if vo_dur > 0.2:
+                            dur = vo_dur
+                    base_clip = temp_dir / f"img_kb_{idx:02d}.mp4"
+                    self.create_ken_burns_clip(
+                        image_path=media_path,
+                        output_clip_path=base_clip,
+                        duration_seconds=max(1.0, dur),
+                        aspect_ratio=aspect_ratio,
+                    )
+                    src_video = base_clip
+                else:
+                    src_video = media_path
+                    dur = self.probe_duration(src_video)
+                    if dur <= 0.1:
+                        dur = float(image_duration or 5.0)
+
+                seg_path = temp_dir / f"seg_{idx:02d}.mp4"
+                vf = (
+                    f"scale={width}:{height}:force_original_aspect_ratio=increase,"
+                    f"crop={width}:{height},fps=30,format=yuv420p"
+                )
+
+                if audio_path:
+                    vo_dur = self.probe_duration(audio_path)
+                    target_dur = max(dur, vo_dur) if (not is_image and vo_dur > 0.1) else dur
+                    if is_image:
+                        self.run_ffmpeg(
+                            [
+                                "-i", str(src_video),
+                                "-i", str(audio_path),
+                                "-vf", vf,
+                                "-af", "aformat=sample_rates=44100:channel_layouts=stereo,apad",
+                                "-t", f"{target_dur:.3f}",
+                                "-map", "0:v:0",
+                                "-map", "1:a:0",
+                                "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+                                "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2",
+                                str(seg_path),
+                            ]
+                        )
+                    else:
+                        # Untuk video + VO: tahan frame terakhir jika VO lebih panjang dari video
+                        pad_tail = max(0.0, target_dur - dur)
+                        vf_ext = f"{vf},tpad=stop_mode=clone:stop_duration={pad_tail:.3f}" if pad_tail > 0.05 else vf
+                        self.run_ffmpeg(
+                            [
+                                "-i", str(src_video),
+                                "-i", str(audio_path),
+                                "-vf", vf_ext,
+                                "-af", "aformat=sample_rates=44100:channel_layouts=stereo,apad",
+                                "-t", f"{target_dur:.3f}",
+                                "-map", "0:v:0",
+                                "-map", "1:a:0",
+                                "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+                                "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2",
+                                str(seg_path),
+                            ]
+                        )
+                    seg_dur = target_dur
+                elif self.has_audio_stream(src_video):
+                    self.run_ffmpeg(
+                        [
+                            "-i", str(src_video),
+                            "-vf", vf,
+                            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+                            "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2",
+                            str(seg_path),
+                        ]
+                    )
+                    seg_dur = self.probe_duration(seg_path) or dur
+                else:
+                    self.run_ffmpeg(
+                        [
+                            "-i", str(src_video),
+                            "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100",
+                            "-vf", vf,
+                            "-shortest",
+                            "-map", "0:v:0",
+                            "-map", "1:a:0",
+                            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+                            "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2",
+                            str(seg_path),
+                        ]
+                    )
+                    seg_dur = self.probe_duration(seg_path) or dur
+
+                segment_paths.append(seg_path)
+                segment_durations.append(max(0.5, seg_dur))
+
+            emit(0.68, f"FFmpeg: Menggabungkan {len(segment_paths)} klip...")
+            merged_raw = temp_dir / "merged_raw.mp4"
+            actual_trans = self._merge_segments(
+                segment_paths=segment_paths,
+                segment_durations=segment_durations,
+                output_path=merged_raw,
+                transition_duration=transition_duration,
+            )
+
+            emit(0.82, "FFmpeg: Mixing BGM Auto-Ducking & Normalisasi -14 LUFS...")
+            mixed_out = temp_dir / "merged_mixed.mp4"
+            valid_bgm = Path(bgm_path) if bgm_path and Path(bgm_path).exists() else None
+            self._mix_bgm_and_loudnorm(
+                video_in=merged_raw,
+                video_out=mixed_out,
+                bgm_path=valid_bgm,
+                enable_bgm=bool(valid_bgm),
+                enable_loudnorm=enable_loudnorm,
+            )
+
+            wm = (watermark_text or "").strip()
+            if wm:
+                emit(0.92, "FFmpeg: Menambahkan watermark...")
+                wm_esc = escape_drawtext(wm)
+                font_opt = ""
+                for candidate in (Path(r"C:\Windows\Fonts\arial.ttf"), Path(r"C:\Windows\Fonts\segoeui.ttf")):
+                    if candidate.exists():
+                        font_opt = f"fontfile='{escape_ffmpeg_filter_path(candidate)}':"
+                        break
+                self.run_ffmpeg(
+                    [
+                        "-i", str(mixed_out),
+                        "-vf", (
+                            f"drawtext={font_opt}text='{wm_esc}':fontcolor=white@0.65:fontsize=26:"
+                            "x=w-tw-32:y=32:shadowcolor=black@0.6:shadowx=2:shadowy=2"
+                        ),
+                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+                        "-c:a", "copy",
+                        str(output_path),
+                    ]
+                )
+            else:
+                shutil.copy2(mixed_out, output_path)
+
+            final_duration = self.probe_duration(output_path) or sum(segment_durations)
+            emit(1.0, f"Merge selesai! Durasi akhir: {final_duration:.1f}s")
+            return {
+                "output_path": str(output_path),
+                "duration_seconds": final_duration,
+                "clip_count": len(segment_paths),
+                "aspect_ratio": aspect_ratio,
+                "transition_used": actual_trans,
+                "bgm_used": valid_bgm.name if valid_bgm else None,
+            }
+        finally:
+            if temp_dir.exists():
+                shutil.rmtree(temp_dir, ignore_errors=True)
