@@ -228,28 +228,95 @@ def _detect_neck_y(alpha_band: Image.Image) -> int:
     return best_y
 
 
-def _draw_smooth_mouth(head_img: Image.Image, cx: int, cy: int, mw: int, mh: int) -> None:
-    """Menggambar mulut ekspresif pada resolusi 4x supersampled lalu downscale LANCZOS agar mulus sempurna."""
+def _detect_face_box(head_img: Image.Image) -> tuple[int, int, int, int]:
+    """Mendeteksi kotak wajah sebenarnya (mengabaikan topi tinggi) dari piksel kulit/wajah terang di dalam head_img."""
+    w, h = head_img.size
+    px = head_img.load()
+
+    def _scan(luma_thresh: float) -> Optional[tuple[int, int, int, int]]:
+        rows: list[tuple[int, int, int]] = []
+        for yy in range(int(h * 0.12), max(int(h * 0.12) + 1, h - 2)):
+            lx, rx, cnt = w, -1, 0
+            for xx in range(w):
+                r, g, b, a = px[xx, yy]
+                if a > 200:
+                    luma = 0.299 * r + 0.587 * g + 0.114 * b
+                    if luma >= luma_thresh:
+                        cnt += 1
+                        if xx < lx:
+                            lx = xx
+                        if xx > rx:
+                            rx = xx
+            if cnt >= max(10, int(w * 0.14)):
+                rows.append((yy, lx, rx))
+        if not rows:
+            return None
+        # Ambil klaster baris terbesar yang berdekatan (area wajah utama, abaikan pantulan kecil di topi)
+        clusters: list[list[tuple[int, int, int]]] = [[rows[0]]]
+        for row in rows[1:]:
+            if row[0] - clusters[-1][-1][0] <= 4:
+                clusters[-1].append(row)
+            else:
+                clusters.append([row])
+        best = max(clusters, key=len)
+        if len(best) < 8:
+            return None
+        x0 = min(r[1] for r in best)
+        x1 = max(r[2] for r in best)
+        y0 = best[0][0]
+        y1 = best[-1][0]
+        return (x0, y0, x1, y1)
+
+    found = _scan(195.0) or _scan(145.0)
+    if found:
+        return found
+    bbox = head_img.getbbox() or (0, 0, w, h)
+    return bbox
+
+
+def _draw_smooth_mouth(
+    head_img: Image.Image,
+    cx: int,
+    cy: int,
+    mw: int,
+    mh: int,
+    is_open: bool,
+) -> None:
+    """Menggambar mulut ekspresif (senyum tertutup saat diam, terbuka dinamis saat bicara) pada resolusi 4x supersampled."""
     ss = 4
     pad = 8
     box_w = mw + pad * 2
-    box_h = mh + pad * 2
+    box_h = max(mh, mw // 2) + pad * 2
     hi = Image.new("RGBA", (box_w * ss, box_h * ss), (0, 0, 0, 0))
     draw = ImageDraw.Draw(hi)
-    x0, y0 = pad * ss, pad * ss
-    x1, y1 = (pad + mw) * ss, (pad + mh) * ss
-    draw.ellipse([x0, y0, x1, y1], fill=(72, 16, 22, 245), outline=(22, 22, 22, 250), width=2 * ss)
-    if mh >= 7:
-        draw.ellipse(
-            [x0 + (mw * ss) // 5, y0 + (mh * ss) // 2, x1 - (mw * ss) // 5, y1 - ss],
-            fill=(235, 102, 118, 245),
+    hcx, hcy = (box_w * ss) // 2, (box_h * ss) // 2
+
+    if not is_open:
+        # Senyum tertutup rapi
+        arc_w = int(mw * 0.85) * ss
+        arc_h = max(6, int(mw * 0.36)) * ss
+        draw.arc(
+            [hcx - arc_w // 2, hcy - arc_h // 2, hcx + arc_w // 2, hcy + arc_h // 2],
+            start=15,
+            end=165,
+            fill=(24, 24, 24, 245),
+            width=max(2, int(mw * 0.11)) * ss,
         )
+    else:
+        x0, y0 = hcx - (mw * ss) // 2, hcy - (mh * ss) // 2
+        x1, y1 = hcx + (mw * ss) // 2, hcy + (mh * ss) // 2
+        draw.ellipse([x0, y0, x1, y1], fill=(72, 16, 22, 248), outline=(22, 22, 22, 252), width=2 * ss)
+        if mh >= 7:
+            draw.ellipse(
+                [x0 + (mw * ss) // 5, y0 + (mh * ss) // 2, x1 - (mw * ss) // 5, y1 - ss],
+                fill=(235, 102, 118, 248),
+            )
     lo = hi.resize((box_w, box_h), Image.Resampling.LANCZOS)
     head_img.alpha_composite(lo, (cx - box_w // 2, cy - box_h // 2))
 
 
 class _RiggedPuppet:
-    """Rigging halus tanpa potongan keras: auto-deteksi leher, sambungan bahu ber-feather, & mulut 4x anti-aliased."""
+    """Rigging halus tanpa potongan keras: auto-deteksi leher & kotak wajah, sambungan bahu ber-feather, & mulut 4x anti-aliased."""
 
     def __init__(self, sprite_path: Path, target_height: int) -> None:
         with Image.open(sprite_path) as im:
@@ -265,13 +332,14 @@ class _RiggedPuppet:
         alpha_ch = self.base.getchannel("A")
         self.neck_y = _detect_neck_y(alpha_ch)
 
-        # 1. Kepala (0 .. neck_y + feather 6px)
+        # 1. Kepala (0 .. neck_y + feather 4px) + deteksi lingkaran wajah asli (abaikan topi)
         head_cut = min(h - 16, self.neck_y + 4)
         self.head = self.base.crop((0, 0, w, head_cut)).copy()
-        head_bbox = self.head.getbbox() or (0, 0, w, head_cut)
-        self.head_cx = (head_bbox[0] + head_bbox[2]) // 2
-        self.head_content_top = head_bbox[1]
-        self.head_content_h = max(24, head_bbox[3] - head_bbox[1])
+        fx0, fy0, fx1, fy1 = _detect_face_box(self.head)
+        self.face_cx = (fx0 + fx1) // 2
+        self.face_top = fy0
+        self.face_w = max(24, fx1 - fx0)
+        self.face_h = max(24, fy1 - fy0)
 
         # 2. Lengan Kiri & Kanan hanya di bawah leher (neck_y + 2 .. 82% tinggi) dengan feathering mulus di bahu
         self.arm_top_y = min(h - 24, self.neck_y + 2)
@@ -372,24 +440,24 @@ class _RiggedPuppet:
 
         if blink:
             hdraw = ImageDraw.Draw(head_img)
-            eye_y = self.head_content_top + int(self.head_content_h * 0.46)
-            eye_h = max(3, int(self.head_content_h * 0.04))
+            eye_y = self.face_top + int(self.face_h * 0.42)
+            eye_h = max(3, int(self.face_h * 0.05))
             hdraw.rounded_rectangle(
-                [self.head_cx - int(self.head_content_h * 0.24), eye_y, self.head_cx - int(self.head_content_h * 0.06), eye_y + eye_h],
+                [self.face_cx - int(self.face_w * 0.25), eye_y, self.face_cx - int(self.face_w * 0.06), eye_y + eye_h],
                 radius=2,
                 fill=(35, 35, 35, 215),
             )
             hdraw.rounded_rectangle(
-                [self.head_cx + int(self.head_content_h * 0.06), eye_y, self.head_cx + int(self.head_content_h * 0.24), eye_y + eye_h],
+                [self.face_cx + int(self.face_w * 0.06), eye_y, self.face_cx + int(self.face_w * 0.25), eye_y + eye_h],
                 radius=2,
                 fill=(35, 35, 35, 215),
             )
 
-        if is_speaking and talk_level > 0.14:
-            mouth_cy = self.head_content_top + int(self.head_content_h * 0.73)
-            mw = max(10, int(self.head_content_h * (0.15 + 0.05 * talk_level)))
-            mh = max(4, int(self.head_content_h * (0.04 + 0.10 * talk_level)))
-            _draw_smooth_mouth(head_img, self.head_cx, mouth_cy, mw, mh)
+        mouth_cy = self.face_top + int(self.face_h * 0.76)
+        is_open = is_speaking and talk_level > 0.14
+        mw = max(14, int(self.face_w * (0.20 + (0.05 * talk_level if is_open else 0.0))))
+        mh = max(6, int(self.face_h * (0.05 + 0.14 * talk_level)))
+        _draw_smooth_mouth(head_img, self.face_cx, mouth_cy, mw, mh, is_open=is_open)
 
         head_tilt = (3.8 * math.sin(t_sec * 4.0 + phase_offset) * energy) if is_speaking else (1.2 * breath)
         head_rot = head_img.rotate(head_tilt, resample=Image.Resampling.BICUBIC, expand=True)
