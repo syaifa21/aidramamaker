@@ -11,6 +11,7 @@ from typing import Callable, Optional
 import customtkinter as ctk
 from PIL import Image, ImageOps
 
+from agents.critic import CriticAgent
 from agents.director import DirectorAgent
 from agents.producer import ProducerAgent
 from agents.showrunner import ShowrunnerAgent
@@ -31,7 +32,7 @@ from core.video_editor import VideoEditor, open_in_system_player
 
 
 class EpisodeStudioView(ctk.CTkFrame):
-    """View 2: Pipeline 4 Tahap (Showrunner -> Director -> Producer -> FFmpeg Social Export & Packager)."""
+    """View 2: Pipeline 4 Tahap (Showrunner -> Director -> Producer/Critic -> FFmpeg Social Export & Packager)."""
 
     def __init__(
         self,
@@ -44,6 +45,7 @@ class EpisodeStudioView(ctk.CTkFrame):
         producer: ProducerAgent,
         social_packager: SocialPackagerAgent,
         get_mock_mode: Callable[[], bool],
+        critic: Optional[CriticAgent] = None,
         on_projects_changed: Optional[Callable[[], None]] = None,
         on_open_talent_bank: Optional[Callable[[], None]] = None,
     ) -> None:
@@ -54,6 +56,7 @@ class EpisodeStudioView(ctk.CTkFrame):
         self.showrunner = showrunner
         self.director = director
         self.producer = producer
+        self.critic = critic or CriticAgent(config, storage)
         self.social_packager = social_packager
         self.get_mock_mode = get_mock_mode
         self.on_projects_changed = on_projects_changed
@@ -72,6 +75,8 @@ class EpisodeStudioView(ctk.CTkFrame):
         # UI state caches
         self._actor_checkbox_vars: dict[str, ctk.BooleanVar] = {}
         self._cast_thumb_refs: list[ctk.CTkImage] = []
+        self._mascot_actors_by_label: dict[str, str] = {}
+        self._custom_mascot_path: Optional[Path] = None
         self._stage1_scene_widgets: list[dict] = []
         self._stage2_prompt_widgets: list[dict] = []
         self._stage2_thumb_refs: list[ctk.CTkImage] = []
@@ -79,6 +84,7 @@ class EpisodeStudioView(ctk.CTkFrame):
         self._stage3_approve_vars: dict[int, ctk.BooleanVar] = {}
         self._final_video_path: Optional[Path] = None
         self._secondary_video_path: Optional[Path] = None
+        self._split_screen_video_path: Optional[Path] = None
         self._custom_bgm_path: Optional[Path] = None
         self._current_social_pack: Optional[SocialMediaPack] = None
         self._social_thumb_img: Optional[ctk.CTkImage] = None
@@ -358,9 +364,13 @@ class EpisodeStudioView(ctk.CTkFrame):
         ).grid(row=0, column=0, sticky="w", padx=10, pady=(8, 4))
 
         style_labels = [info["label"] for info in VISUAL_STYLE_PRESETS.values()]
-        self.visual_style_preset_seg = ctk.CTkSegmentedButton(
+        self.visual_style_preset_seg = ctk.CTkOptionMenu(
             style_box,
             values=style_labels,
+            height=32,
+            fg_color="#1E293B",
+            button_color="#4F46E5",
+            button_hover_color="#4338CA",
             command=self._on_select_visual_style,
         )
         self.visual_style_preset_seg.set(VISUAL_STYLE_PRESETS["realistic_human"]["label"])
@@ -584,49 +594,72 @@ class EpisodeStudioView(ctk.CTkFrame):
             font=ctk.CTkFont(size=16, weight="bold"),
         ).pack(anchor="w")
 
+        chk_row = ctk.CTkFrame(title_col, fg_color="transparent")
+        chk_row.pack(anchor="w", pady=(4, 0))
+
         self.skip_existing_var = ctk.BooleanVar(value=True)
         ctk.CTkCheckBox(
-            title_col,
-            text="Resume Mode (Lewati scene yang sudah jadi — hemat saldo API)",
+            chk_row,
+            text="Resume Mode (hemat API)",
             variable=self.skip_existing_var,
             font=ctk.CTkFont(size=11),
             text_color="#A7F3D0",
-        ).pack(anchor="w", pady=(4, 0))
+        ).pack(side="left", padx=(0, 12))
+
+        self.auto_regen_qc_var = ctk.BooleanVar(value=True)
+        ctk.CTkCheckBox(
+            chk_row,
+            text="Auto-Regen jika skor QC Critic < 4/5",
+            variable=self.auto_regen_qc_var,
+            font=ctk.CTkFont(size=11),
+            text_color="#FDE68A",
+        ).pack(side="left")
 
         btn_bar = ctk.CTkFrame(hdr, fg_color="transparent")
         btn_bar.grid(row=0, column=1, sticky="e")
 
         self.gen_frames_btn = ctk.CTkButton(
             btn_bar,
-            text="1. Buat First-Frame",
-            width=145,
+            text="1. First-Frame",
+            width=118,
             fg_color="#0284C7",
             hover_color="#0369A1",
             command=self._on_generate_all_frames,
         )
-        self.gen_frames_btn.pack(side="left", padx=4)
+        self.gen_frames_btn.pack(side="left", padx=3)
+
+        self.run_critic_btn = ctk.CTkButton(
+            btn_bar,
+            text="1b. Auto-QC Critic",
+            width=136,
+            font=ctk.CTkFont(weight="bold"),
+            fg_color="#D97706",
+            hover_color="#B45309",
+            command=self._on_run_critic_qc,
+        )
+        self.run_critic_btn.pack(side="left", padx=3)
 
         self.gen_clips_btn = ctk.CTkButton(
             btn_bar,
-            text="2. Buat Klip & Audio",
-            width=145,
+            text="2. Klip & Audio",
+            width=122,
             fg_color="#4F46E5",
             hover_color="#4338CA",
             command=self._on_generate_all_clips_audio,
         )
-        self.gen_clips_btn.pack(side="left", padx=4)
+        self.gen_clips_btn.pack(side="left", padx=3)
 
         self.gen_all_assets_btn = ctk.CTkButton(
             btn_bar,
             text="Generate Semua",
-            width=135,
+            width=128,
             font=ctk.CTkFont(weight="bold"),
             fg_color="#7C3AED",
             hover_color="#6D28D9",
             command=self._on_generate_all_assets,
         )
-        self.gen_all_assets_btn.pack(side="left", padx=(4, 0))
-        self._action_buttons.extend([self.gen_frames_btn, self.gen_clips_btn, self.gen_all_assets_btn])
+        self.gen_all_assets_btn.pack(side="left", padx=(3, 0))
+        self._action_buttons.extend([self.gen_frames_btn, self.run_critic_btn, self.gen_clips_btn, self.gen_all_assets_btn])
 
         self.stage3_assets_scroll = ctk.CTkScrollableFrame(frame, fg_color="#0F172A", corner_radius=10)
         self.stage3_assets_scroll.grid(row=1, column=0, sticky="nsew", padx=16, pady=(4, 10))
@@ -705,13 +738,26 @@ class EpisodeStudioView(ctk.CTkFrame):
         opts.grid(row=3, column=0, sticky="ew", padx=16, pady=(0, 10))
         opts.grid_columnconfigure(0, weight=1)
 
+        sub_row = ctk.CTkFrame(opts, fg_color="transparent")
+        sub_row.grid(row=0, column=0, sticky="ew", padx=12, pady=(10, 5))
         self.burn_subtitles_var = ctk.BooleanVar(value=True)
         ctk.CTkCheckBox(
-            opts,
-            text="Subtitle ASS Safe-Zone (Gaya Reels/TikTok 3-5 kata, aman dari tombol UI)",
+            sub_row,
+            text="Subtitle ASS Safe-Zone",
             variable=self.burn_subtitles_var,
             font=ctk.CTkFont(size=12),
-        ).grid(row=0, column=0, sticky="w", padx=12, pady=(10, 5))
+        ).pack(side="left", padx=(0, 8))
+        self.subtitle_style_option = ctk.CTkOptionMenu(
+            sub_row,
+            values=["Putih Tebal Viral", "Kuning Reels Pop"],
+            width=155,
+            height=26,
+            font=ctk.CTkFont(size=11),
+            fg_color="#111827",
+            button_color="#4F46E5",
+        )
+        self.subtitle_style_option.set("Putih Tebal Viral")
+        self.subtitle_style_option.pack(side="right")
 
         bgm_row = ctk.CTkFrame(opts, fg_color="transparent")
         bgm_row.grid(row=1, column=0, sticky="ew", padx=12, pady=4)
@@ -765,10 +811,52 @@ class EpisodeStudioView(ctk.CTkFrame):
             variable=self.dual_export_var,
             font=ctk.CTkFont(size=12, weight="bold"),
             text_color="#FDE68A",
-        ).grid(row=5, column=0, sticky="w", padx=12, pady=(4, 8))
+        ).grid(row=5, column=0, sticky="w", padx=12, pady=4)
+
+        # Skill 2: Mode Maskot / Avatar Komentator Pojok (PiP Overlay)
+        mascot_row = ctk.CTkFrame(opts, fg_color="transparent")
+        mascot_row.grid(row=6, column=0, sticky="ew", padx=12, pady=4)
+        self.enable_mascot_var = ctk.BooleanVar(value=False)
+        ctk.CTkCheckBox(
+            mascot_row,
+            text="Maskot PiP Pojok",
+            variable=self.enable_mascot_var,
+            font=ctk.CTkFont(size=12, weight="bold"),
+            text_color="#A5B4FC",
+        ).pack(side="left", padx=(0, 8))
+        self.mascot_actor_option = ctk.CTkOptionMenu(
+            mascot_row,
+            values=["(Pilih Aktor Talent Bank)"],
+            width=165,
+            height=26,
+            font=ctk.CTkFont(size=11),
+            fg_color="#111827",
+            button_color="#4F46E5",
+        )
+        self.mascot_actor_option.pack(side="left", padx=(0, 6))
+        ctk.CTkButton(
+            mascot_row,
+            text="PNG...",
+            width=56,
+            height=26,
+            font=ctk.CTkFont(size=11),
+            fg_color="#374151",
+            hover_color="#4B5563",
+            command=self._on_pick_custom_mascot,
+        ).pack(side="right")
+
+        # Skill 3: Export Before/After Split-Screen Showcase 9:16
+        self.export_split_screen_var = ctk.BooleanVar(value=False)
+        ctk.CTkCheckBox(
+            opts,
+            text="Export Split-Screen Showcase 9:16 (Atas: Gambar Diam • Bawah: Jadinya)",
+            variable=self.export_split_screen_var,
+            font=ctk.CTkFont(size=12, weight="bold"),
+            text_color="#C4B5FD",
+        ).grid(row=7, column=0, sticky="w", padx=12, pady=(4, 8))
 
         wm_row = ctk.CTkFrame(opts, fg_color="transparent")
-        wm_row.grid(row=6, column=0, sticky="ew", padx=12, pady=(0, 12))
+        wm_row.grid(row=8, column=0, sticky="ew", padx=12, pady=(0, 12))
         wm_row.grid_columnconfigure(1, weight=1)
         ctk.CTkLabel(wm_row, text="Watermark Channel:", font=ctk.CTkFont(size=12)).grid(row=0, column=0, padx=(0, 8))
         self.watermark_entry = ctk.CTkEntry(wm_row, placeholder_text="Opsional, mis. @NamaChannelKamu", height=30)
@@ -808,32 +896,44 @@ class EpisodeStudioView(ctk.CTkFrame):
 
         self.play_final_btn = ctk.CTkButton(
             out_btns,
-            text="Putar Video Utama",
-            width=140,
+            text="Putar Utama",
+            width=112,
             height=34,
             fg_color="#4F46E5",
             hover_color="#4338CA",
             state="disabled",
             command=self._on_play_final_video,
         )
-        self.play_final_btn.pack(side="left", padx=(0, 6))
+        self.play_final_btn.pack(side="left", padx=(0, 5))
 
         self.play_secondary_btn = ctk.CTkButton(
             out_btns,
-            text="Putar Dual-Format",
-            width=140,
+            text="Dual-Format",
+            width=108,
             height=34,
             fg_color="#0284C7",
             hover_color="#0369A1",
             state="disabled",
             command=self._on_play_secondary_video,
         )
-        self.play_secondary_btn.pack(side="left", padx=(0, 6))
+        self.play_secondary_btn.pack(side="left", padx=(0, 5))
+
+        self.play_split_btn = ctk.CTkButton(
+            out_btns,
+            text="Split-Screen",
+            width=106,
+            height=34,
+            fg_color="#7C3AED",
+            hover_color="#6D28D9",
+            state="disabled",
+            command=self._on_play_split_video,
+        )
+        self.play_split_btn.pack(side="left", padx=(0, 5))
 
         self.open_folder_btn = ctk.CTkButton(
             out_btns,
-            text="Buka Folder",
-            width=105,
+            text="Folder",
+            width=76,
             height=34,
             fg_color="#374151",
             hover_color="#4B5563",
@@ -973,6 +1073,7 @@ class EpisodeStudioView(ctk.CTkFrame):
         self._actor_checkbox_vars.clear()
 
         actors = self.storage.list_actors()
+        self._refresh_mascot_picker(actors)
         if not actors:
             empty_box = ctk.CTkFrame(self.cast_picker_frame, fg_color="transparent")
             empty_box.pack(fill="x", padx=10, pady=12)
@@ -1018,6 +1119,18 @@ class EpisodeStudioView(ctk.CTkFrame):
                 variable=var,
                 font=ctk.CTkFont(size=12),
             ).pack(side="left", padx=4, pady=6)
+
+    def _refresh_mascot_picker(self, actors: list) -> None:
+        self._mascot_actors_by_label = {f"{a.name} ({a.actor_id})": a.actor_id for a in actors}
+        values = list(self._mascot_actors_by_label.keys())
+        if self._custom_mascot_path and self._custom_mascot_path.exists():
+            values.insert(0, f"PNG: {self._custom_mascot_path.name}")
+        if not values:
+            values = ["(Belum ada aktor)"]
+        current = self.mascot_actor_option.get()
+        self.mascot_actor_option.configure(values=values)
+        if current not in values:
+            self.mascot_actor_option.set(values[0])
 
     # ------------------------------------------------------------------
     # Theme Presets (Tema Tersimpan & Auto-Generate Prompt)
@@ -1124,7 +1237,7 @@ class EpisodeStudioView(ctk.CTkFrame):
             self.idea_box.delete("1.0", "end")
             self.idea_box.insert("1.0", data.get("idea", ""))
 
-            if data.get("visual_style"):
+            if data.get("visual_style") and self.selected_visual_style_preset == "realistic_human":
                 self.visual_style_entry.delete(0, "end")
                 self.visual_style_entry.insert(0, data["visual_style"])
 
@@ -1214,6 +1327,9 @@ class EpisodeStudioView(ctk.CTkFrame):
         self.genre_combo.set(script.genre)
         self.aspect_option.set(script.aspect_ratio)
         self.num_scenes_option.set(str(len(script.scenes)))
+        preset_key = script.visual_style_preset if script.visual_style_preset in VISUAL_STYLE_PRESETS else "realistic_human"
+        self.selected_visual_style_preset = preset_key
+        self.visual_style_preset_seg.set(VISUAL_STYLE_PRESETS[preset_key]["label"])
         self.visual_style_entry.delete(0, "end")
         self.visual_style_entry.insert(0, script.visual_style)
         if script.director_instruction:
@@ -1248,6 +1364,8 @@ class EpisodeStudioView(ctk.CTkFrame):
             return
         self.current_script = None
         self._final_video_path = None
+        self._secondary_video_path = None
+        self._split_screen_video_path = None
         self.project_subtitle_lbl.configure(
             text="Proyek baru siap dimulai. Isi ide cerita dan pilih aktor permanen dari Talent Bank."
         )
@@ -1339,6 +1457,10 @@ class EpisodeStudioView(ctk.CTkFrame):
     def _sync_gate_buttons(self) -> None:
         has_script = self.current_script is not None
         has_prompts = bool(has_script and all(sc.image_prompt and sc.video_prompt for sc in self.current_script.scenes))
+        has_any_frame = bool(
+            has_script
+            and any(sc.frame_path and Path(sc.frame_path).exists() for sc in self.current_script.scenes)
+        )
 
         self.save_script_edits_btn.configure(state="normal" if has_script else "disabled")
         self.approve_stage1_btn.configure(state="normal" if has_script else "disabled")
@@ -1346,6 +1468,7 @@ class EpisodeStudioView(ctk.CTkFrame):
         self.save_prompts_btn.configure(state="normal" if has_prompts else "disabled")
         self.approve_stage2_btn.configure(state="normal" if has_prompts else "disabled")
         self.gen_frames_btn.configure(state="normal" if has_prompts else "disabled")
+        self.run_critic_btn.configure(state="normal" if has_any_frame else "disabled")
         self.gen_clips_btn.configure(state="normal" if has_prompts else "disabled")
         self.gen_all_assets_btn.configure(state="normal" if has_prompts else "disabled")
         self.gen_social_pack_btn.configure(state="normal" if has_script else "disabled")
@@ -1364,6 +1487,12 @@ class EpisodeStudioView(ctk.CTkFrame):
                     break
         self._secondary_video_path = sec_file
         self.play_secondary_btn.configure(state="normal" if sec_file else "disabled")
+
+        split_file = (pdir / "final_split_showcase.mp4") if pdir else None
+        has_split = bool(split_file and split_file.exists())
+        self._split_screen_video_path = split_file if has_split else None
+        self.play_split_btn.configure(state="normal" if has_split else "disabled")
+
         self.open_folder_btn.configure(state="normal" if has_script else "disabled")
 
         has_pack = self._current_social_pack is not None
@@ -1611,9 +1740,26 @@ class EpisodeStudioView(ctk.CTkFrame):
                     font=ctk.CTkFont(size=11, weight="bold"),
                 ).pack(side="left", padx=(0, 6))
 
+            if scene.qc_score is not None:
+                qc_ok = scene.qc_score >= 4
+                ctk.CTkLabel(
+                    badge_row,
+                    text=f"{'★' if qc_ok else '⚠'} QC {scene.qc_score}/5 {'PASS' if qc_ok else 'CEK'}",
+                    fg_color="#065F46" if qc_ok else "#92400E",
+                    text_color="#FDE68A" if qc_ok else "#FEF3C7",
+                    corner_radius=6,
+                    padx=8,
+                    pady=2,
+                    font=ctk.CTkFont(size=11, weight="bold"),
+                ).pack(side="left", padx=(0, 6))
+
+            dialog_and_qc = f"Dialog: {scene.subtitle_text() or '(Tanpa dialog)'}"
+            if scene.qc_notes:
+                dialog_and_qc += f"\nCritic QC: {scene.qc_notes}"
+
             ctk.CTkLabel(
                 card,
-                text=f"Dialog: {scene.subtitle_text() or '(Tanpa dialog)'}",
+                text=dialog_and_qc,
                 font=ctk.CTkFont(size=11),
                 text_color="#D1D5DB",
                 anchor="w",
@@ -1686,9 +1832,10 @@ class EpisodeStudioView(ctk.CTkFrame):
         )
         approved_cnt = sum(1 for sc in s.scenes if sc.approved)
 
+        style_label = VISUAL_STYLE_PRESETS.get(s.visual_style_preset, {}).get("label", s.visual_style_preset)
         self.assembly_info_lbl.configure(
             text=(
-                f"Serial: {s.series_title} — Ep. {s.episode_number:02d}: {s.episode_title} [{s.theme_name}]\n"
+                f"Serial: {s.series_title} — Ep. {s.episode_number:02d}: {s.episode_title} [{s.theme_name} • {style_label}]\n"
                 f"Output: projects/{s.project_slug}/final_output.mp4\n"
                 f"Rasio Utama: {s.aspect_ratio}  •  Klip: {ready_clips}/{len(s.scenes)}  •  "
                 f"Audio: {ready_audio}/{len(s.scenes)}  •  Approved: {approved_cnt}/{len(s.scenes)}"
@@ -1700,17 +1847,23 @@ class EpisodeStudioView(ctk.CTkFrame):
             (cand for cand in (pdir / "final_vertical_9x16.mp4", pdir / "final_youtube_16x9.mp4") if cand.exists()),
             None,
         )
+        split_file = pdir / "final_split_showcase.mp4"
         self._secondary_video_path = sec_file
+        self._split_screen_video_path = split_file if split_file.exists() else None
 
         if final_file.exists():
             size_mb = final_file.stat().st_size / (1024 * 1024)
             dur = self.video_editor.probe_duration(final_file)
             self._final_video_path = final_file
-            sec_line = f"\nDual-Format: {sec_file.name}" if sec_file else ""
+            extra_lines = ""
+            if sec_file:
+                extra_lines += f"\nDual-Format: {sec_file.name}"
+            if self._split_screen_video_path:
+                extra_lines += f"\nSplit-Screen 9:16: {self._split_screen_video_path.name}"
             self.output_result_lbl.configure(
                 text=(
                     f"FINAL VIDEO SIAP UPLOAD!\n"
-                    f"Utama ({s.aspect_ratio}): {final_file.name} ({dur:.1f}s • {size_mb:.2f} MB){sec_line}"
+                    f"Utama ({s.aspect_ratio}): {final_file.name} ({dur:.1f}s • {size_mb:.2f} MB){extra_lines}"
                 ),
                 text_color="#34D399",
             )
@@ -1961,12 +2114,39 @@ class EpisodeStudioView(ctk.CTkFrame):
 
         self._run_background(task, done)
 
+    def _on_run_critic_qc(self) -> None:
+        if not self.current_script:
+            return
+        script = self.current_script
+        use_mock = self.get_mock_mode()
+        auto_regen = 4 if self.auto_regen_qc_var.get() else 0
+
+        def task() -> EpisodeScript:
+            actor_map = self.storage.get_actor_map()
+            updated, _critiques = self.critic.evaluate_and_refine_all(
+                script=script,
+                actor_map=actor_map,
+                producer=self.producer,
+                auto_regen_below=auto_regen,
+                max_regen_attempts=1,
+                mock_mode=use_mock,
+                progress_cb=lambda p, m: (self._set_progress(p, m), self._append_log(m)),
+            )
+            return updated
+
+        def done(updated: object) -> None:
+            self.current_script = updated  # type: ignore[assignment]
+            self._refresh_all_stage_views()
+
+        self._run_background(task, done)
+
     def _on_generate_all_assets(self) -> None:
         if not self.current_script:
             return
         script = self.current_script
         use_mock = self.get_mock_mode()
         skip_existing = self.skip_existing_var.get()
+        run_qc = self.auto_regen_qc_var.get()
 
         def task() -> EpisodeScript:
             actor_map = self.storage.get_actor_map()
@@ -1975,14 +2155,24 @@ class EpisodeStudioView(ctk.CTkFrame):
                 actor_map=actor_map,
                 mock_mode=use_mock,
                 skip_existing=skip_existing,
-                progress_cb=lambda p, m: (self._set_progress(p * 0.45, m), self._append_log(m)),
+                progress_cb=lambda p, m: (self._set_progress(p * 0.35, m), self._append_log(m)),
             )
+            if run_qc:
+                self.critic.evaluate_and_refine_all(
+                    script=script,
+                    actor_map=actor_map,
+                    producer=self.producer,
+                    auto_regen_below=4,
+                    max_regen_attempts=1,
+                    mock_mode=use_mock,
+                    progress_cb=lambda p, m: (self._set_progress(0.35 + p * 0.15, m), self._append_log(m)),
+                )
             return self.producer.generate_all_clips_and_audio(
                 script=script,
                 actor_map=actor_map,
                 mock_mode=use_mock,
                 skip_existing=skip_existing,
-                progress_cb=lambda p, m: (self._set_progress(0.45 + p * 0.55, m), self._append_log(m)),
+                progress_cb=lambda p, m: (self._set_progress(0.50 + p * 0.50, m), self._append_log(m)),
             )
 
         def done(updated: object) -> None:
@@ -2008,6 +2198,8 @@ class EpisodeStudioView(ctk.CTkFrame):
             pdir = self.storage.project_dir(script.project_slug)
             frame_file = self.producer.generate_first_frame(scene, script, pdir, actor_map, mock_mode=use_mock)
             scene.frame_path = str(frame_file)
+            scene.qc_score = None
+            scene.qc_notes = None
             self.storage.save_episode_script(script)
             self._set_progress(1.0, f"First-Frame Scene {scene_number} diperbarui.")
             return script
@@ -2091,16 +2283,47 @@ class EpisodeStudioView(ctk.CTkFrame):
             self.enable_bgm_var.set(True)
             self.bgm_status_lbl.configure(text=f"BGM Kustom: {self._custom_bgm_path.name}", text_color="#34D399")
 
+    def _on_pick_custom_mascot(self) -> None:
+        path_str = filedialog.askopenfilename(
+            title="Pilih Gambar Maskot / Avatar Komentator (PNG Transparan disarankan)",
+            filetypes=[("Gambar", "*.png *.webp *.jpg *.jpeg"), ("Semua File", "*.*")],
+        )
+        if path_str:
+            self._custom_mascot_path = Path(path_str)
+            self.enable_mascot_var.set(True)
+            self._refresh_mascot_picker(self.storage.list_actors())
+            self.mascot_actor_option.set(f"PNG: {self._custom_mascot_path.name}")
+            self._append_log(f"Maskot kustom dipilih: {self._custom_mascot_path.name}")
+
+    def _resolve_mascot_image_path(self) -> Optional[Path]:
+        if not self.enable_mascot_var.get():
+            return None
+        chosen = self.mascot_actor_option.get()
+        if chosen.startswith("PNG:") and self._custom_mascot_path and self._custom_mascot_path.exists():
+            return self._custom_mascot_path
+        actor_id = self._mascot_actors_by_label.get(chosen)
+        if actor_id:
+            front = self.storage.get_actor_front_path(actor_id)
+            if front.exists():
+                return front
+        if self._custom_mascot_path and self._custom_mascot_path.exists():
+            return self._custom_mascot_path
+        return None
+
     def _on_render_final_video(self) -> None:
         if not self.current_script:
             messagebox.showwarning("Belum Ada Proyek", "Selesaikan Tahap 1-3 terlebih dahulu.")
             return
         script = self.current_script
         burn_sub = self.burn_subtitles_var.get()
+        sub_style = "reels_yellow" if self.subtitle_style_option.get() == "Kuning Reels Pop" else "viral_white"
         enable_bgm = self.enable_bgm_var.get()
         enable_loudnorm = self.enable_loudnorm_var.get()
         enable_transitions = self.enable_transitions_var.get()
         export_dual = self.dual_export_var.get()
+        enable_mascot = self.enable_mascot_var.get()
+        mascot_path = self._resolve_mascot_image_path()
+        export_split = self.export_split_screen_var.get()
         watermark = self.watermark_entry.get().strip()
         custom_bgm = self._custom_bgm_path
         use_mock = self.get_mock_mode()
@@ -2111,12 +2334,16 @@ class EpisodeStudioView(ctk.CTkFrame):
                 script=script,
                 project_dir=pdir,
                 burn_subtitles=burn_sub,
+                subtitle_style=sub_style,
                 enable_bgm=enable_bgm,
                 custom_bgm_path=custom_bgm,
                 enable_loudnorm=enable_loudnorm,
                 enable_transitions=enable_transitions,
                 export_dual_format=export_dual,
                 watermark_text=watermark,
+                enable_mascot_overlay=enable_mascot,
+                mascot_image_path=mascot_path,
+                export_split_screen=export_split,
                 progress_cb=lambda p, m: (self._set_progress(p, m), self._append_log(m)),
             )
             script.status = "rendered"
@@ -2133,14 +2360,23 @@ class EpisodeStudioView(ctk.CTkFrame):
             summary = result  # type: ignore[assignment]
             self._final_video_path = Path(summary.primary_video_path)
             self._secondary_video_path = Path(summary.secondary_video_path) if summary.secondary_video_path else None
+            self._split_screen_video_path = (
+                Path(summary.split_screen_video_path) if summary.split_screen_video_path else None
+            )
             self._refresh_all_stage_views()
             if self.on_projects_changed:
                 self.on_projects_changed()
-            sec_msg = f"\nDual-Format ({summary.secondary_aspect_ratio}): {summary.secondary_video_path}" if summary.secondary_video_path else ""
+            extra_msg = ""
+            if summary.secondary_video_path:
+                extra_msg += f"\nDual-Format ({summary.secondary_aspect_ratio}): {summary.secondary_video_path}"
+            if summary.split_screen_video_path:
+                extra_msg += f"\nSplit-Screen Showcase (9:16): {summary.split_screen_video_path}"
+            if summary.mascot_used:
+                extra_msg += f"\nMaskot PiP: {summary.mascot_used}"
             messagebox.showinfo(
                 "Render Siap Upload Selesai",
                 f"Video berhasil dirakit oleh FFmpeg!\n\n"
-                f"Utama ({summary.aspect_ratio}): {summary.primary_video_path}{sec_msg}\n"
+                f"Utama ({summary.aspect_ratio}): {summary.primary_video_path}{extra_msg}\n"
                 f"Durasi: {summary.duration_seconds:.1f} detik | Loudness -14 LUFS",
             )
 
@@ -2210,6 +2446,10 @@ class EpisodeStudioView(ctk.CTkFrame):
     def _on_play_secondary_video(self) -> None:
         if self._secondary_video_path and self._secondary_video_path.exists():
             self._open_media_file(str(self._secondary_video_path))
+
+    def _on_play_split_video(self) -> None:
+        if self._split_screen_video_path and self._split_screen_video_path.exists():
+            self._open_media_file(str(self._split_screen_video_path))
 
     def _on_open_thumbnail(self) -> None:
         pack = self._current_social_pack

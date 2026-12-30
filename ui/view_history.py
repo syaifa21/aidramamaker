@@ -186,45 +186,73 @@ class HistoryView(ctk.CTkFrame):
         actions = ctk.CTkFrame(card, fg_color="transparent")
         actions.grid(row=0, column=1, sticky="e", padx=14, pady=12)
 
-        video_path = Path(rec.final_video_path) if rec.final_video_path else (self.storage.project_dir(rec.project_slug) / "final_output.mp4")
+        pdir = self.storage.project_dir(rec.project_slug)
+        video_path = Path(rec.final_video_path) if rec.final_video_path else (pdir / "final_output.mp4")
         has_video = video_path.exists()
+        dual_path = next(
+            (cand for cand in (pdir / "final_vertical_9x16.mp4", pdir / "final_youtube_16x9.mp4") if cand.exists()),
+            None,
+        )
+        split_path = pdir / "final_split_showcase.mp4"
+        has_split = split_path.exists()
 
         ctk.CTkButton(
             actions,
             text="Putar Video",
-            width=105,
+            width=98,
             fg_color="#10B981" if has_video else "#374151",
             hover_color="#059669" if has_video else "#374151",
             state="normal" if has_video else "disabled",
             command=lambda p=video_path: self._open_path(p),
-        ).pack(side="left", padx=4)
+        ).pack(side="left", padx=3)
+
+        if dual_path:
+            dual_lbl = "9:16" if "9x16" in dual_path.name else "16:9"
+            ctk.CTkButton(
+                actions,
+                text=dual_lbl,
+                width=52,
+                fg_color="#0284C7",
+                hover_color="#0369A1",
+                command=lambda p=dual_path: self._open_path(p),
+            ).pack(side="left", padx=3)
+
+        if has_split:
+            ctk.CTkButton(
+                actions,
+                text="Split",
+                width=54,
+                fg_color="#7C3AED",
+                hover_color="#6D28D9",
+                command=lambda p=split_path: self._open_path(p),
+            ).pack(side="left", padx=3)
 
         ctk.CTkButton(
             actions,
-            text="Buka Folder",
-            width=100,
+            text="Folder",
+            width=74,
             fg_color="#374151",
             hover_color="#4B5563",
             command=lambda slug=rec.project_slug: self._open_path(self.storage.project_dir(slug)),
-        ).pack(side="left", padx=4)
+        ).pack(side="left", padx=3)
 
         ctk.CTkButton(
             actions,
-            text="Muat di Studio",
-            width=112,
+            text="Muat Studio",
+            width=96,
             fg_color="#4F46E5",
             hover_color="#4338CA",
             command=lambda slug=rec.project_slug: self._load_in_studio(slug),
-        ).pack(side="left", padx=4)
+        ).pack(side="left", padx=3)
 
         ctk.CTkButton(
             actions,
             text="Hapus",
-            width=72,
+            width=66,
             fg_color="#991B1B",
             hover_color="#7F1D1D",
             command=lambda slug=rec.project_slug: self._delete_project(slug),
-        ).pack(side="left", padx=(4, 0))
+        ).pack(side="left", padx=(3, 0))
 
     def _open_path(self, target: Path) -> None:
         try:

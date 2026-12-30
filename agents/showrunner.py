@@ -9,7 +9,7 @@ from typing import Callable, Optional
 
 from pydantic import BaseModel, Field
 
-from core.config import AppConfig
+from core.config import AppConfig, run_with_retry
 from core.schemas import (
     ActorProfile,
     DialogueLine,
@@ -191,11 +191,13 @@ class ShowrunnerAgent:
             "showrunner_instruction & director_instruction (ID, <=2 kalimat padat)."
         )
 
-        interaction = client.interactions.create(
-            model=self.config.gemini_text_model,
-            input=prompt,
-            generation_config={"thinking_level": "minimal"},
-            response_format=ThemeIdeaOutput.model_json_schema(),
+        interaction = run_with_retry(
+            lambda: client.interactions.create(
+                model=self.config.gemini_text_model,
+                input=prompt,
+                generation_config={"thinking_level": "minimal"},
+                response_format=ThemeIdeaOutput.model_json_schema(),
+            )
         )
         raw_text = interaction.output_text or ""
         if not raw_text.strip():
@@ -754,11 +756,13 @@ class ShowrunnerAgent:
             + "4. Biarkan image_prompt/video_prompt/tts_script kosong (diisi Director)."
         )
 
-        interaction = client.interactions.create(
-            model=self.config.gemini_text_model,
-            input=prompt,
-            generation_config={"thinking_level": "low"},
-            response_format=ShowrunnerDraft.model_json_schema(),
+        interaction = run_with_retry(
+            lambda: client.interactions.create(
+                model=self.config.gemini_text_model,
+                input=prompt,
+                generation_config={"thinking_level": "low"},
+                response_format=ShowrunnerDraft.model_json_schema(),
+            )
         )
 
         raw_text = interaction.output_text or ""

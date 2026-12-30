@@ -3,12 +3,51 @@
 from __future__ import annotations
 
 import os
+import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable, Optional, TypeVar
 
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+T = TypeVar("T")
+
+
+def run_with_retry(
+    fn: Callable[[], T],
+    max_retries: int = 3,
+    base_delay: float = 2.0,
+) -> T:
+    """Auto-retry dengan exponential backoff untuk mengatasi error sementara / 429 Rate Limit / 503."""
+    last_exc: Optional[Exception] = None
+    for attempt in range(max_retries):
+        try:
+            return fn()
+        except Exception as exc:
+            last_exc = exc
+            msg = str(exc).lower()
+            is_retryable = any(
+                tok in msg
+                for tok in (
+                    "429",
+                    "rate",
+                    "quota",
+                    "timeout",
+                    "temporarily",
+                    "unavailable",
+                    "503",
+                    "502",
+                    "connection",
+                    "resource_exhausted",
+                )
+            )
+            if not is_retryable or attempt == max_retries - 1:
+                raise
+            time.sleep(base_delay * (2**attempt))
+    if last_exc:
+        raise last_exc
+    raise RuntimeError("Retry gagal tanpa detail error.")
 
 
 def _parse_bool(value: str | None, default: bool = True) -> bool:

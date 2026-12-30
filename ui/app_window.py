@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import customtkinter as ctk
 
+from agents.critic import CriticAgent
 from agents.director import DirectorAgent
 from agents.producer import ProducerAgent
 from agents.showrunner import ShowrunnerAgent
@@ -38,6 +39,7 @@ class StudioApp(ctk.CTk):
         self.showrunner = ShowrunnerAgent(self.config, self.storage)
         self.director = DirectorAgent(self.config, self.storage)
         self.producer = ProducerAgent(self.config, self.storage, self.video_editor)
+        self.critic = CriticAgent(self.config, self.storage)
         self.social_packager = SocialPackagerAgent(self.config, self.storage)
 
         self.mock_mode_var = ctk.BooleanVar(value=self.config.mock_mode)
@@ -180,6 +182,7 @@ class StudioApp(ctk.CTk):
             showrunner=self.showrunner,
             director=self.director,
             producer=self.producer,
+            critic=self.critic,
             social_packager=self.social_packager,
             get_mock_mode=self.is_mock_mode,
             on_projects_changed=self._on_projects_changed,

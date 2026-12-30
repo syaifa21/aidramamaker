@@ -4,17 +4,22 @@ Aplikasi desktop native Windows berbasis **Python + CustomTkinter** (tanpa brows
 
 ## Fitur Utama
 - **Talent Bank Permanen (`talent_bank/{actor_id}/`)**: Simpan profil aktor (`profile.json`), referensi wajah utama (`front.png`), referensi tubuh/outfit (`full_body.png`), `visual_anchor`, `default_outfit`, dan `voice_id` satu kali lalu pakai ulang lintas serial & episode.
-- **Tema Tersimpan (Preset) & Auto-Generate Prompt (`database.db`)**: Tersedia tema bawaan siap pakai (**Presenter AI**, **Drama AI**, **Info Fakta Unik AI**, **Review & Promosi AI**, **Misteri & Horor AI**) plus tombol **Auto-Generate Ide & Prompt** per tema dan simpan/hapus tema kustom.
-- **Pipeline Multi-Agent 4 Tahap + Hemat Token & Paralel (Cukup 1 API Key)**:
-  1. **Agent 1 — Showrunner (`agents/showrunner.py`)**: Prompt padat tanpa duplikasi skema JSON + `thinking_level="low"`, memaksa *hook 3 detik pertama* & pilihan **Audio Mode per scene** (`TTS Voiceover` vs `Native Lip-Sync`).
-  2. **Agent 2 — Director (`agents/director.py`)**: Mode **Hemat Token (0 Token LLM by default, `DIRECTOR_USE_LLM=False`)** yang menyusun `image_prompt` & `video_prompt` secara deterministik dengan injeksi `visual_anchor`, `default_outfit`, arahan tema, dan mode audio.
-  3. **Agent 3 — Producer (`agents/producer.py`)**: Eksekusi paralel aman (`PRODUCER_MAX_WORKERS=2`), **Auto-Retry (exponential backoff untuk 429)**, serta **Resume Mode (`skip_existing`)** agar tidak membayar ulang scene yang sudah jadi.
+- **Tema Tersimpan (Preset) & 7 Pilihan Style Visual**:
+  - Tema bawaan di `database.db`: **Presenter AI**, **Drama AI**, **Info Fakta Unik AI**, **Review & Promosi AI**, **Misteri & Horor AI** + tombol **Auto-Generate Ide & Prompt** & tema kustom.
+  - 7 Style Visual siap pakai (bisa digabung dengan tema mana saja): **Realistis Manusia**, **2D Realistis**, **2D Kartun Komik**, **2D Kartun Nusantara (Chibi Diorama)**, **2D Chibi Flat (Minimalis)**, **2D Lego**, dan **2D Roblox**.
+- **Pipeline Multi-Agent + Auto-QC Critic & Paralel (Cukup 1 API Key)**:
+  1. **Agent 1 — Showrunner (`agents/showrunner.py`)**: Prompt padat tanpa duplikasi skema JSON + `thinking_level="low"`, *hook 3 detik pertama*, & pilihan **Audio Mode per scene** (`TTS Voiceover` vs `Native Lip-Sync`).
+  2. **Agent 2 — Director (`agents/director.py`)**: Mode **Hemat Token (0 Token LLM by default, `DIRECTOR_USE_LLM=False`)** yang menyusun `image_prompt` & `video_prompt` dengan injeksi `visual_anchor`, `default_outfit`, style visual, dan mode audio.
+  3. **Agent 3 — Producer (`agents/producer.py`) + Agent Critic Auto-QC (`agents/critic.py`)**:
+     - Eksekusi paralel aman (`PRODUCER_MAX_WORKERS=2`), **Auto-Retry exponential backoff** di semua agent LIVE, **Resume Mode (`skip_existing`)**, dan pembersihan otomatis file sementara Gemini Files API.
+     - **Agent Critic Auto-QC**: Menilai setiap First-Frame (`1–5`) untuk kemiripan wajah, anatomi & style, lalu otomatis meregenerasi frame yang skornya `< 4` sebelum membuang kredit Video I2V.
   4. **FFmpeg Social Export (`core/video_editor.py`) + Agent 4 Social Packager (`agents/social_packager.py`)**:
-     - **Subtitle ASS Safe-Zone gaya Reels/TikTok** (potongan 3–5 kata, aman dari tombol UI bawah/kanan) + file `.srt` untuk YouTube CC.
-     - **BGM Auto-Ducking (`sidechaincompress`)** bebas hak cipta per tema (atau file kustom di `assets/bgm/`) + **Loudness Normalization `-14 LUFS`**.
-     - **Transisi Halus (`xfade` + `acrossfade`)**, **Watermark Channel**, dan **Dual-Format Export** (`16:9` YouTube + `9:16` TikTok/IG Reels/FB Reels/YT Shorts sekaligus).
-     - **Auto Social Pack (`social_pack.json`) + 2 Thumbnail (`thumbnail_16x9.png` & `cover_9x16.png`)**, tombol **1-Klik Copy** untuk YouTube/TikTok/IG/FB, dan pengingat kepatuhan label **AI Disclosure**.
-- **Riwayat Proyek SQLite (`database.db`)**: Pantau seluruh episode, muat ulang proyek ke studio, buka folder proyek, atau putar langsung `final_output.mp4` di pemutar video bawaan Windows.
+     - **Subtitle ASS Safe-Zone** dengan 2 gaya viral: **Putih Tebal Viral** (2–3 kata, outline tebal) & **Kuning Reels Pop** (3–5 kata) + file `.srt` YouTube CC.
+     - **Mode Maskot PiP Komentator**: Overlay karakter Talent Bank (atau PNG transparan kustom) di pojok kanan bawah Safe Zone lengkap dengan animasi mengayun halus (*breathing bounce*).
+     - **Before/After Split-Screen Showcase (`final_split_showcase.mp4` 9:16)**: Atas = First-Frame statis (`GAMBAR DIAM`), Bawah = Video I2V bergerak (`JADINYA`) — siap viral untuk TikTok/Reels/Shorts!
+     - **BGM Auto-Ducking (`sidechaincompress`)** bebas hak cipta per tema + **Loudness Normalization `-14 LUFS`**, **Transisi `xfade`**, **Watermark Channel**, dan **Dual-Format Export** (`16:9` + `9:16`).
+     - **Auto Social Pack (`social_pack.json`) + 2 Thumbnail Gaya Editorial Majalah (`thumbnail_16x9.png` & `cover_9x16.png`)**, tombol **1-Klik Copy**, dan pengingat **AI Disclosure**.
+- **Riwayat Proyek SQLite (`database.db`)**: Pantau seluruh episode, muat ulang proyek ke studio, buka folder, atau putar langsung video Utama, Dual-Format (`9:16`/`16:9`), dan Split-Screen di Windows Player.
 - **Mode Pengembangan `MOCK_MODE=True`**: Uji seluruh alur gratis tanpa saldo API.
 
 ## Prasyarat (Windows 10/11)

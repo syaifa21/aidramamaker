@@ -6,7 +6,7 @@ import json
 import re
 from typing import Callable, Optional
 
-from core.config import AppConfig
+from core.config import AppConfig, run_with_retry
 from core.schemas import VISUAL_STYLE_PRESETS, ActorProfile, DirectorBatchOutput, EpisodeScript, Scene
 from core.storage import StudioStorage
 
@@ -204,11 +204,13 @@ class DirectorAgent:
             f"Scenes:{json.dumps(compact_scenes, ensure_ascii=False, separators=(',', ':'))}"
         )
 
-        interaction = client.interactions.create(
-            model=self.config.gemini_text_model,
-            input=prompt,
-            generation_config={"thinking_level": "minimal"},
-            response_format=DirectorBatchOutput.model_json_schema(),
+        interaction = run_with_retry(
+            lambda: client.interactions.create(
+                model=self.config.gemini_text_model,
+                input=prompt,
+                generation_config={"thinking_level": "minimal"},
+                response_format=DirectorBatchOutput.model_json_schema(),
+            )
         )
         raw_text = interaction.output_text or ""
         if not raw_text.strip():

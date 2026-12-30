@@ -39,7 +39,7 @@ class TestDesktopUISmoke(unittest.TestCase):
                     app.show_view(key)
                     app.update_idletasks()
 
-                # 3. Uji pergantian tema tersimpan & 4 Visual Style Presets di Episode Studio
+                # 3. Uji pergantian tema tersimpan & 7 Visual Style Presets di Episode Studio
                 for theme_name in ("Presenter AI", "Drama AI", "Info Fakta Unik AI"):
                     app.studio_view._on_select_theme_by_name(theme_name)
                     app.update_idletasks()
@@ -49,6 +49,9 @@ class TestDesktopUISmoke(unittest.TestCase):
                 for style_label, expected_key in [
                     ("Realistis Manusia", "realistic_human"),
                     ("2D Realistis", "2d_realistic"),
+                    ("2D Kartun Komik", "2d_comic"),
+                    ("2D Kartun Nusantara (Chibi Diorama)", "2d_hikarsa"),
+                    ("2D Chibi Flat (Minimalis)", "2d_chibi_flat"),
                     ("2D Lego", "2d_lego"),
                     ("2D Roblox", "2d_roblox"),
                 ]:
@@ -56,12 +59,21 @@ class TestDesktopUISmoke(unittest.TestCase):
                     app.update_idletasks()
                     self.assertEqual(app.studio_view.selected_visual_style_preset, expected_key)
 
-                # 4. Navigasi seluruh 4 tahap di Episode Studio
+                # 4. Pastikan kontrol Critic (Stage 3) & Maskot PiP / Split-Screen / Subtitle Style (Stage 4A) terpasang
+                self.assertIsNotNone(app.critic)
+                self.assertIs(app.studio_view.critic, app.critic)
+                self.assertTrue(app.studio_view.auto_regen_qc_var.get())
+                app.studio_view.enable_mascot_var.set(True)
+                self.assertIsNotNone(app.studio_view._resolve_mascot_image_path())
+                app.studio_view.export_split_screen_var.set(True)
+                app.studio_view.subtitle_style_option.set("Putih Tebal Viral")
+
+                # 5. Navigasi seluruh 4 tahap di Episode Studio
                 for stage in (1, 2, 3, 4, 1):
                     app.studio_view._switch_stage(stage)
                     app.update_idletasks()
 
-                # 5. Toggle MOCK_MODE switch
+                # 6. Toggle MOCK_MODE switch
                 app.mock_mode_var.set(False)
                 app._on_toggle_mock_mode()
                 self.assertFalse(app.is_mock_mode())

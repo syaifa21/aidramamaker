@@ -12,8 +12,11 @@ import wave
 from pathlib import Path
 from typing import Callable, Optional
 
+from PIL import Image, ImageDraw, ImageFilter, ImageOps
+
 from core.config import AppConfig
 from core.schemas import EpisodeScript, RenderOutputSummary, Scene
+from core.storage import load_ui_font
 
 ProgressCallback = Callable[[float, str], None]
 
@@ -328,21 +331,25 @@ class VideoEditor:
         ass_path: Path,
         aspect_ratio: str = "9:16",
         transition_duration: float = 0.0,
+        subtitle_style: str = "viral_white",
     ) -> tuple[Path, int]:
-        """Menghasilkan subtitle ASS bergaya Reels/TikTok/Shorts (chunk 3-5 kata & posisi Safe Zone)."""
+        """Menghasilkan subtitle ASS bergaya Reels/TikTok/Shorts (viral_white ala @hikarsa/@kyuri atau reels_yellow)."""
         is_vertical = aspect_ratio == "9:16"
         play_res_x, play_res_y = (720, 1280) if is_vertical else (1280, 720)
+        is_viral_white = subtitle_style == "viral_white"
+
         # Safe Zone TikTok / IG Reels / FB Reels / YT Shorts:
         # 9:16 -> MarginV=340 (~26.5% dari bawah agar tidak tertutup caption & tombol bawah), MarginR=95 (hindari ikon kanan)
         # 16:9 -> MarginV=56 di bawah layar YouTube
-        font_size = 44 if is_vertical else 38
+        font_size = (52 if is_vertical else 42) if is_viral_white else (44 if is_vertical else 38)
         margin_l = 55 if is_vertical else 80
         margin_r = 95 if is_vertical else 80
         margin_v = 340 if is_vertical else 56
-        outline_w = 4 if is_vertical else 3
-        words_per_chunk = 4 if is_vertical else 7
+        outline_w = (6 if is_vertical else 4) if is_viral_white else (4 if is_vertical else 3)
+        words_per_chunk = (3 if is_vertical else 6) if is_viral_white else (4 if is_vertical else 7)
+        primary_color = "&H00FFFFFF" if is_viral_white else "&H0000E6FF"
 
-        # Warna ASS memakai format &HAABBGGRR (Kuning terang #FFE600 = &H0000E6FF, Putih = &H00FFFFFF)
+        # Warna ASS memakai format &HAABBGGRR (Putih = &H00FFFFFF, Kuning terang #FFE600 = &H0000E6FF)
         header = (
             "[Script Info]\n"
             "ScriptType: v4.00+\n"
@@ -354,7 +361,7 @@ class VideoEditor:
             "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
             "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
             "Alignment, MarginL, MarginR, MarginV, Encoding\n"
-            f"Style: ReelsPop,Arial,{font_size},&H0000E6FF,&H00FFFFFF,&H00000000,&H99000000,"
+            f"Style: ReelsPop,Arial,{font_size},{primary_color},&H00FFFFFF,&H00000000,&H99000000,"
             f"-1,0,0,0,100,100,0,0,1,{outline_w},2,2,{margin_l},{margin_r},{margin_v},1\n\n"
             "[Events]\n"
             "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
@@ -380,7 +387,8 @@ class VideoEditor:
             for idx, chunk in enumerate(chunks):
                 weight = max(1, len(chunk)) / total_chars
                 chunk_end = usable_end if idx == len(chunks) - 1 else min(usable_end, cur + usable_dur * weight)
-                safe_chunk = chunk.replace("{", "(").replace("}", ")").upper() if is_vertical else chunk.replace("{", "(").replace("}", ")")
+                clean_chunk = chunk.replace("{", "(").replace("}", ")")
+                safe_chunk = clean_chunk if is_viral_white else (clean_chunk.upper() if is_vertical else clean_chunk)
                 events.append(
                     f"Dialogue: 0,{format_ass_timestamp(cur)},{format_ass_timestamp(chunk_end)},ReelsPop,,0,0,0,,{safe_chunk}"
                 )
@@ -701,6 +709,83 @@ class VideoEditor:
             shutil.copy2(video_in, video_out)
         return None
 
+    def _prepare_mascot_badge(self, mascot_src: Path, out_png: Path, size: int = 168) -> Path:
+        """Menyiapkan PNG maskot PiP komentator (menjaga transparansi PNG jika ada, atau badge melingkar pro)."""
+        pad = 12
+        canvas_size = size + pad * 2
+        with Image.open(mascot_src) as raw:
+            rgba = raw.convert("RGBA")
+            alpha_min, _ = rgba.getchannel("A").getextrema()
+            has_transparency = alpha_min < 235
+
+            if has_transparency:
+                # Pertahankan potongan transparan asli + beri drop shadow lembut agar tegas di atas B-roll
+                fg = ImageOps.contain(rgba, (size, size), Image.Resampling.LANCZOS)
+                shadow = Image.new("RGBA", fg.size, (0, 0, 0, 0))
+                shadow_alpha = fg.getchannel("A").point(lambda a: int(a * 0.55))
+                shadow.putalpha(shadow_alpha)
+                shadow = shadow.filter(ImageFilter.GaussianBlur(radius=5))
+
+                badge = Image.new("RGBA", (canvas_size, canvas_size), (0, 0, 0, 0))
+                ox = (canvas_size - fg.width) // 2
+                oy = (canvas_size - fg.height) // 2
+                badge.alpha_composite(shadow, (ox + 3, oy + 5))
+                badge.alpha_composite(fg, (ox, oy))
+            else:
+                # Potret aktor Talent Bank solid -> jadikan avatar komentator melingkar berbingkai emas
+                fitted = ImageOps.fit(rgba, (size, size), Image.Resampling.LANCZOS)
+                mask = Image.new("L", (size, size), 0)
+                ImageDraw.Draw(mask).ellipse([0, 0, size - 1, size - 1], fill=255)
+                circle_fg = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+                circle_fg.paste(fitted, (0, 0), mask)
+
+                badge = Image.new("RGBA", (canvas_size, canvas_size), (0, 0, 0, 0))
+                shadow = Image.new("RGBA", (canvas_size, canvas_size), (0, 0, 0, 0))
+                ImageDraw.Draw(shadow).ellipse(
+                    [pad + 3, pad + 6, pad + size + 3, pad + size + 6],
+                    fill=(0, 0, 0, 155),
+                )
+                shadow = shadow.filter(ImageFilter.GaussianBlur(radius=6))
+                badge.alpha_composite(shadow)
+                badge.alpha_composite(circle_fg, (pad, pad))
+
+                ring = ImageDraw.Draw(badge)
+                ring.ellipse([pad - 2, pad - 2, pad + size + 2, pad + size + 2], outline=(250, 204, 21, 245), width=5)
+                ring.ellipse([pad + 2, pad + 2, pad + size - 2, pad + size - 2], outline=(15, 23, 42, 220), width=2)
+
+        out_png.parent.mkdir(parents=True, exist_ok=True)
+        badge.save(out_png, format="PNG")
+        return out_png
+
+    def _render_split_screen_hud(self, out_png: Path, width: int = 720, height: int = 1280) -> Path:
+        """Membuat overlay HUD transparan bergaya editorial untuk Split-Screen Showcase (Atas: GAMBAR DIAM, Bawah: JADINYA)."""
+        mid_y = height // 2
+        hud = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(hud)
+
+        # Garis pemisah tajam di tengah + glow halus
+        draw.rectangle([0, mid_y - 4, width, mid_y + 4], fill=(15, 23, 42, 245))
+        draw.rectangle([0, mid_y - 2, width, mid_y + 2], fill=(250, 204, 21, 255))
+
+        font = load_ui_font(22, bold=True)
+
+        def _draw_pill(text: str, x: int, y: int, bg_rgba: tuple[int, int, int, int], text_rgb: tuple[int, int, int]) -> None:
+            bbox = draw.textbbox((0, 0), text, font=font)
+            tw = bbox[2] - bbox[0]
+            th = bbox[3] - bbox[1]
+            pw = tw + 30
+            ph = th + 16
+            draw.rounded_rectangle([x, y, x + pw, y + ph], radius=ph // 2, fill=bg_rgba, outline=(255, 255, 255, 90), width=2)
+            draw.text((x + 15, y + 7), text, fill=(*text_rgb, 255), font=font)
+
+        # Badge Atas (Before: Gambar Diam) & Badge Bawah (After: Jadinya Film AI)
+        _draw_pill("GAMBAR DIAM (AI IMAGE)", 28, 118, (15, 23, 42, 220), (248, 250, 252))
+        _draw_pill("JADINYA (AI VIDEO)", 28, mid_y + 20, (220, 38, 38, 235), (255, 255, 255))
+
+        out_png.parent.mkdir(parents=True, exist_ok=True)
+        hud.save(out_png, format="PNG")
+        return out_png
+
     def _apply_subtitles_and_watermark(
         self,
         video_in: Path,
@@ -708,8 +793,9 @@ class VideoEditor:
         ass_path: Optional[Path],
         watermark_text: str,
         aspect_ratio: str,
+        mascot_badge_path: Optional[Path] = None,
     ) -> None:
-        """Membakar subtitle ASS Safe-Zone + watermark opsional ke video output."""
+        """Membakar subtitle ASS Safe-Zone + watermark + opsional Maskot PiP Komentator (beranimasi halus)."""
         vf_filters: list[str] = []
         if ass_path and ass_path.exists():
             vf_filters.append(f"ass='{escape_ffmpeg_filter_path(ass_path)}'")
@@ -723,9 +809,68 @@ class VideoEditor:
                 f"borderw=2:bordercolor=black@0.6:x={x_pos}:y={y_pos}"
             )
 
-        if not vf_filters:
+        has_mascot = bool(mascot_badge_path and mascot_badge_path.exists())
+
+        if not vf_filters and not has_mascot:
             shutil.copy2(video_in, video_out)
             return
+
+        if has_mascot and mascot_badge_path:
+            # Posisi pojok kanan bawah Safe Zone + animasi mengayun lembut ('breathing bounce')
+            if aspect_ratio == "9:16":
+                mx = "W-w-26"
+                my = "H-h-385+6*sin(2*PI*t/2.4)"
+            else:
+                mx = "W-w-36"
+                my = "H-h-36+6*sin(2*PI*t/2.4)"
+
+            def _run_with_mascot(filters: list[str]) -> None:
+                if filters:
+                    fc = (
+                        f"[0:v]{','.join(filters)}[vbase];"
+                        f"[vbase][1:v]overlay=x={mx}:y='{my}':format=auto,format=yuv420p[vout]"
+                    )
+                else:
+                    fc = f"[0:v][1:v]overlay=x={mx}:y='{my}':format=auto,format=yuv420p[vout]"
+                self.run_ffmpeg(
+                    [
+                        "-i",
+                        str(video_in),
+                        "-i",
+                        str(mascot_badge_path),
+                        "-filter_complex",
+                        fc,
+                        "-map",
+                        "[vout]",
+                        "-map",
+                        "0:a:0",
+                        "-c:v",
+                        "libx264",
+                        "-preset",
+                        "fast",
+                        "-crf",
+                        "20",
+                        "-pix_fmt",
+                        "yuv420p",
+                        "-c:a",
+                        "copy",
+                        "-movflags",
+                        "+faststart",
+                        str(video_out),
+                    ]
+                )
+
+            try:
+                _run_with_mascot(vf_filters)
+                return
+            except RuntimeError:
+                # Jika libass/freetype tidak tersedia, tetap pasang Maskot PiP tanpa subtitle
+                try:
+                    _run_with_mascot([])
+                    return
+                except RuntimeError:
+                    shutil.copy2(video_in, video_out)
+                    return
 
         try:
             self.run_ffmpeg(
@@ -764,6 +909,8 @@ class VideoEditor:
         temp_dir: Path,
         burn_subtitles: bool,
         watermark_text: str,
+        mascot_badge_path: Optional[Path] = None,
+        subtitle_style: str = "viral_white",
     ) -> Path:
         """Membuat versi rasio pendamping (9:16 Reels/TikTok atau 16:9 YouTube) dengan blurred cinema backdrop."""
         tw, th = (720, 1280) if target_ratio == "9:16" else (1280, 720)
@@ -807,6 +954,7 @@ class VideoEditor:
                 ass_path=companion_ass,
                 aspect_ratio=target_ratio,
                 transition_duration=actual_transition,
+                subtitle_style=subtitle_style,
             )
             if cnt == 0:
                 companion_ass = None
@@ -817,6 +965,172 @@ class VideoEditor:
             ass_path=companion_ass,
             watermark_text=watermark_text,
             aspect_ratio=target_ratio,
+            mascot_badge_path=mascot_badge_path,
+        )
+        return out_path
+
+    def _export_split_screen_showcase(
+        self,
+        master_no_sub: Path,
+        scenes: list[Scene],
+        project_dir: Path,
+        segment_durations: list[float],
+        actual_transition: float,
+        out_path: Path,
+        temp_dir: Path,
+        burn_subtitles: bool,
+        watermark_text: str,
+        subtitle_style: str = "viral_white",
+    ) -> Path:
+        """Membuat video Before/After Split-Screen 9:16 (Atas: First-Frame 'GAMBAR DIAM', Bawah: Video I2V 'JADINYA')."""
+        tw, half_h, th = 720, 640, 1280
+        total_dur = self.probe_duration(master_no_sub) or sum(segment_durations)
+
+        # 1. Susun track atas berupa First-Frame statis tiap scene yang berpindah tepat sinkron dengan scene bawah
+        still_segments: list[Path] = []
+        still_durations: list[float] = []
+        for idx, (scene, seg_dur) in enumerate(zip(scenes, segment_durations)):
+            frame_p: Optional[Path] = None
+            if scene.frame_path and Path(scene.frame_path).exists():
+                frame_p = Path(scene.frame_path)
+            else:
+                cand = project_dir / "frames" / f"scene_{scene.scene_number:02d}.png"
+                if cand.exists():
+                    frame_p = cand
+
+            still_seg = temp_dir / f"split_top_{idx:02d}.mp4"
+            if frame_p and frame_p.exists():
+                vf_top = (
+                    f"scale={tw}:{half_h}:force_original_aspect_ratio=increase,"
+                    f"crop={tw}:{half_h},fps=24,format=yuv420p"
+                )
+                self.run_ffmpeg(
+                    [
+                        "-loop",
+                        "1",
+                        "-i",
+                        str(frame_p),
+                        "-f",
+                        "lavfi",
+                        "-i",
+                        "anullsrc=channel_layout=stereo:sample_rate=44100",
+                        "-vf",
+                        vf_top,
+                        "-t",
+                        f"{seg_dur:.3f}",
+                        "-map",
+                        "0:v:0",
+                        "-map",
+                        "1:a:0",
+                        "-c:v",
+                        "libx264",
+                        "-preset",
+                        "veryfast",
+                        "-crf",
+                        "21",
+                        "-pix_fmt",
+                        "yuv420p",
+                        "-c:a",
+                        "aac",
+                        "-b:a",
+                        "96k",
+                        str(still_seg),
+                    ]
+                )
+            else:
+                # Fallback jika frame PNG hilang: ambil frame pertama video utama
+                self.run_ffmpeg(
+                    [
+                        "-i",
+                        str(master_no_sub),
+                        "-vf",
+                        f"scale={tw}:{half_h}:force_original_aspect_ratio=increase,crop={tw}:{half_h},fps=24,format=yuv420p",
+                        "-t",
+                        f"{seg_dur:.3f}",
+                        "-c:v",
+                        "libx264",
+                        "-preset",
+                        "veryfast",
+                        "-crf",
+                        "21",
+                        "-c:a",
+                        "aac",
+                        "-b:a",
+                        "96k",
+                        str(still_seg),
+                    ]
+                )
+            still_segments.append(still_seg)
+            still_durations.append(seg_dur)
+
+        top_track = temp_dir / "split_top_merged.mp4"
+        self._merge_segments(
+            segment_paths=still_segments,
+            segment_durations=still_durations,
+            output_path=top_track,
+            transition_duration=actual_transition,
+        )
+
+        # 2. Gabungkan Atas (Gambar Diam) + Bawah (Video Jadi) + HUD badge editorial
+        hud_png = self._render_split_screen_hud(temp_dir / "split_hud.png", width=tw, height=th)
+        split_raw = temp_dir / "split_stacked_raw.mp4"
+        fc = (
+            f"[0:v]scale={tw}:{half_h}:force_original_aspect_ratio=increase,crop={tw}:{half_h},setsar=1[top];"
+            f"[1:v]scale={tw}:{half_h}:force_original_aspect_ratio=increase,crop={tw}:{half_h},setsar=1[bot];"
+            "[top][bot]vstack=inputs=2[stacked];"
+            "[stacked][2:v]overlay=0:0:format=auto,format=yuv420p[vout]"
+        )
+        self.run_ffmpeg(
+            [
+                "-i",
+                str(top_track),
+                "-i",
+                str(master_no_sub),
+                "-i",
+                str(hud_png),
+                "-filter_complex",
+                fc,
+                "-map",
+                "[vout]",
+                "-map",
+                "1:a:0",
+                "-t",
+                f"{total_dur:.3f}",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "fast",
+                "-crf",
+                "20",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "copy",
+                str(split_raw),
+            ]
+        )
+
+        split_ass: Optional[Path] = None
+        if burn_subtitles:
+            split_ass = temp_dir / "subtitles_split_9x16.ass"
+            _, cnt = self.generate_ass_reels_subtitles(
+                scenes=scenes,
+                segment_durations=segment_durations,
+                ass_path=split_ass,
+                aspect_ratio="9:16",
+                transition_duration=actual_transition,
+                subtitle_style=subtitle_style,
+            )
+            if cnt == 0:
+                split_ass = None
+
+        self._apply_subtitles_and_watermark(
+            video_in=split_raw,
+            video_out=out_path,
+            ass_path=split_ass,
+            watermark_text=watermark_text,
+            aspect_ratio="9:16",
+            mascot_badge_path=None,
         )
         return out_path
 
@@ -829,15 +1143,19 @@ class VideoEditor:
         script: EpisodeScript,
         project_dir: Path,
         burn_subtitles: bool = True,
+        subtitle_style: str = "viral_white",
         enable_bgm: bool = True,
         custom_bgm_path: Optional[Path] = None,
         enable_loudnorm: bool = True,
         enable_transitions: bool = True,
         export_dual_format: bool = False,
         watermark_text: Optional[str] = None,
+        enable_mascot_overlay: bool = False,
+        mascot_image_path: Optional[Path] = None,
+        export_split_screen: bool = False,
         progress_cb: Optional[ProgressCallback] = None,
     ) -> RenderOutputSummary:
-        """Merakit seluruh scene menjadi `final_output.mp4` (+ opsional dual format 9:16 & 16:9) siap upload."""
+        """Merakit seluruh scene menjadi `final_output.mp4` (+ Dual-Format, Maskot PiP & Split-Screen Showcase)."""
         available, version_info = self.check_ffmpeg_available()
         if not available:
             raise RuntimeError(f"FFmpeg tidak siap: {version_info}")
@@ -880,7 +1198,7 @@ class VideoEditor:
                             break
 
                 emit(
-                    0.08 + (idx - 1) / max(1, total_scenes) * 0.38,
+                    0.08 + (idx - 1) / max(1, total_scenes) * 0.34,
                     f"FFmpeg: Normalisasi & sinkronisasi audio Scene {scene.scene_number}/{total_scenes}...",
                 )
                 seg_out = temp_dir / f"seg_{scene.scene_number:02d}.mp4"
@@ -896,7 +1214,7 @@ class VideoEditor:
                 segment_durations.append(seg_dur)
 
             # 1. Gabung segmen (dengan transisi xfade 0.3s jika diaktifkan)
-            emit(0.50, "FFmpeg: Menggabungkan scene dengan transisi halus (xfade)...")
+            emit(0.46, "FFmpeg: Menggabungkan scene dengan transisi halus (xfade)...")
             merged_path = temp_dir / "merged_raw.mp4"
             actual_trans = self._merge_segments(
                 segment_paths=segment_paths,
@@ -906,7 +1224,7 @@ class VideoEditor:
             )
 
             # 2. Mixing BGM Auto-Ducking + Loudness -14 LUFS
-            emit(0.64, "FFmpeg: Mixing BGM Auto-Ducking & Normalisasi Loudness (-14 LUFS)...")
+            emit(0.58, "FFmpeg: Mixing BGM Auto-Ducking & Normalisasi Loudness (-14 LUFS)...")
             bgm_track = self.resolve_bgm_track(script.theme_id, project_dir, custom_bgm_path) if enable_bgm else None
             mixed_master = temp_dir / "mixed_master.mp4"
             bgm_used = self._mix_bgm_and_loudnorm(
@@ -917,7 +1235,27 @@ class VideoEditor:
                 enable_loudnorm=enable_loudnorm,
             )
 
-            # 3. Generate SRT (YouTube CC) + ASS Safe-Zone Reels/TikTok
+            # 3. Siapkan Maskot PiP Komentator (opsional, ukuran proporsional untuk 16:9 & 9:16)
+            mascot_badge_path: Optional[Path] = None
+            companion_mascot_badge_path: Optional[Path] = None
+            mascot_used: Optional[str] = None
+            if enable_mascot_overlay and mascot_image_path and mascot_image_path.exists():
+                badge_size = 148 if script.aspect_ratio == "9:16" else 172
+                mascot_badge_path = self._prepare_mascot_badge(
+                    mascot_src=mascot_image_path,
+                    out_png=temp_dir / "mascot_badge_primary.png",
+                    size=badge_size,
+                )
+                if export_dual_format:
+                    comp_size = 172 if script.aspect_ratio == "9:16" else 148
+                    companion_mascot_badge_path = self._prepare_mascot_badge(
+                        mascot_src=mascot_image_path,
+                        out_png=temp_dir / "mascot_badge_companion.png",
+                        size=comp_size,
+                    )
+                mascot_used = mascot_image_path.parent.name if mascot_image_path.name == "front.png" else mascot_image_path.name
+
+            # 4. Generate SRT (YouTube CC) + ASS Safe-Zone Reels/TikTok
             srt_path = project_dir / "subtitles.srt"
             self.generate_srt(script.scenes, segment_durations, srt_path, transition_duration=actual_trans)
 
@@ -928,10 +1266,12 @@ class VideoEditor:
                 ass_path=ass_path,
                 aspect_ratio=script.aspect_ratio,
                 transition_duration=actual_trans,
+                subtitle_style=subtitle_style,
             )
 
-            # 4. Burn ASS Safe-Zone + Watermark ke final_output.mp4
-            emit(0.78, "FFmpeg: Membakar subtitle Safe-Zone & menyimpan final_output.mp4...")
+            # 5. Burn ASS Safe-Zone + Watermark + Maskot PiP ke final_output.mp4
+            mascot_msg = " + Maskot PiP" if mascot_badge_path else ""
+            emit(0.72, f"FFmpeg: Membakar subtitle Safe-Zone{mascot_msg} & menyimpan final_output.mp4...")
             final_output = project_dir / "final_output.mp4"
             self._apply_subtitles_and_watermark(
                 video_in=mixed_master,
@@ -939,15 +1279,16 @@ class VideoEditor:
                 ass_path=ass_path if (burn_subtitles and ass_count > 0) else None,
                 watermark_text=wm,
                 aspect_ratio=script.aspect_ratio,
+                mascot_badge_path=mascot_badge_path,
             )
 
-            # 5. Opsional Dual-Format Export (9:16 untuk TikTok/Reels/Shorts & 16:9 untuk YouTube)
+            # 6. Opsional Dual-Format Export (9:16 untuk TikTok/Reels/Shorts & 16:9 untuk YouTube)
             secondary_path: Optional[Path] = None
             secondary_ratio: Optional[str] = None
             if export_dual_format:
                 secondary_ratio = "9:16" if script.aspect_ratio == "16:9" else "16:9"
                 sec_name = "final_vertical_9x16.mp4" if secondary_ratio == "9:16" else "final_youtube_16x9.mp4"
-                emit(0.88, f"FFmpeg: Export Dual-Format ({secondary_ratio}) -> {sec_name}...")
+                emit(0.83, f"FFmpeg: Export Dual-Format ({secondary_ratio}) -> {sec_name}...")
                 secondary_path = self._export_companion_ratio(
                     master_no_sub=mixed_master,
                     scenes=script.scenes,
@@ -958,6 +1299,25 @@ class VideoEditor:
                     temp_dir=temp_dir,
                     burn_subtitles=burn_subtitles,
                     watermark_text=wm,
+                    mascot_badge_path=companion_mascot_badge_path or mascot_badge_path,
+                    subtitle_style=subtitle_style,
+                )
+
+            # 7. Opsional Before/After Split-Screen Showcase 9:16 (Gambar Diam vs Jadinya Film)
+            split_screen_path: Optional[Path] = None
+            if export_split_screen:
+                emit(0.92, "FFmpeg: Export Split-Screen Showcase (Gambar Diam vs Jadinya)...")
+                split_screen_path = self._export_split_screen_showcase(
+                    master_no_sub=mixed_master,
+                    scenes=script.scenes,
+                    project_dir=project_dir,
+                    segment_durations=segment_durations,
+                    actual_transition=actual_trans,
+                    out_path=project_dir / "final_split_showcase.mp4",
+                    temp_dir=temp_dir,
+                    burn_subtitles=burn_subtitles,
+                    watermark_text=wm,
+                    subtitle_style=subtitle_style,
                 )
 
             final_duration = self.probe_duration(final_output) or sum(segment_durations)
@@ -968,6 +1328,8 @@ class VideoEditor:
                 aspect_ratio=script.aspect_ratio,
                 secondary_video_path=str(secondary_path) if secondary_path else None,
                 secondary_aspect_ratio=secondary_ratio,
+                split_screen_video_path=str(split_screen_path) if split_screen_path else None,
+                mascot_used=mascot_used,
                 ass_subtitle_path=str(ass_path),
                 srt_subtitle_path=str(srt_path),
                 bgm_used=bgm_used,

@@ -51,7 +51,7 @@ if not exist "%VENV_PY%" (
 
 :: 3. Pastikan dependensi terpasang
 if "!NEED_INSTALL!"=="0" (
-    "%VENV_PY%" -c "import customtkinter, PIL, pydantic, dotenv, requests" >nul 2>&1
+    "%VENV_PY%" -c "import customtkinter, PIL, pydantic, dotenv, requests, google.genai" >nul 2>&1
     if errorlevel 1 set "NEED_INSTALL=1"
 )
 

@@ -9,12 +9,15 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from PIL import Image
+
+from agents.critic import CriticAgent
 from agents.director import DirectorAgent
 from agents.producer import ProducerAgent
 from agents.showrunner import ShowrunnerAgent
 from agents.social_packager import SocialPackagerAgent
-from core.config import AppConfig
-from core.schemas import ActorProfile, EpisodeScript, RenderOutputSummary, SocialMediaPack
+from core.config import AppConfig, run_with_retry
+from core.schemas import ActorProfile, EpisodeScript, FrameCritique, RenderOutputSummary, SocialMediaPack
 from core.storage import StudioStorage
 from core.video_editor import VideoEditor
 
@@ -38,10 +41,33 @@ class TestEndToEndMockPipeline(unittest.TestCase):
         self.showrunner = ShowrunnerAgent(self.config, self.storage)
         self.director = DirectorAgent(self.config, self.storage)
         self.producer = ProducerAgent(self.config, self.storage, self.editor)
+        self.critic = CriticAgent(self.config, self.storage)
         self.social_packager = SocialPackagerAgent(self.config, self.storage)
 
     def tearDown(self) -> None:
         self._tmp.cleanup()
+
+    def test_retry_helper_retries_transient_errors_only(self) -> None:
+        attempts = {"n": 0}
+
+        def flaky() -> str:
+            attempts["n"] += 1
+            if attempts["n"] == 1:
+                raise RuntimeError("HTTP 429 rate limit exceeded")
+            return "ok"
+
+        self.assertEqual(run_with_retry(flaky, max_retries=3, base_delay=0.01), "ok")
+        self.assertEqual(attempts["n"], 2)
+
+        non_retry_attempts = {"n": 0}
+
+        def fatal() -> str:
+            non_retry_attempts["n"] += 1
+            raise ValueError("Invalid argument")
+
+        with self.assertRaises(ValueError):
+            run_with_retry(fatal, max_retries=3, base_delay=0.01)
+        self.assertEqual(non_retry_attempts["n"], 1)
 
     def test_talent_bank_crud_and_persistence(self) -> None:
         # 1. Seed sample actors
@@ -75,7 +101,7 @@ class TestEndToEndMockPipeline(unittest.TestCase):
         self.assertTrue(self.storage.delete_actor("sinta_dewi"))
         self.assertIsNone(self.storage.get_actor("sinta_dewi"))
 
-    def test_full_4_stage_pipeline_and_ffmpeg_social_export(self) -> None:
+    def test_full_4_stage_pipeline_critic_mascot_split_and_editorial_thumb(self) -> None:
         ffmpeg_ok, ffmpeg_info = self.editor.check_ffmpeg_available()
         self.assertTrue(ffmpeg_ok, f"FFmpeg harus tersedia untuk uji end-to-end: {ffmpeg_info}")
 
@@ -126,6 +152,26 @@ class TestEndToEndMockPipeline(unittest.TestCase):
         script = self.producer.generate_all_frames(script=script, actor_map=actor_map, mock_mode=True, skip_existing=True)
         self.assertEqual(first_mtime, Path(script.scenes[0].frame_path or "").stat().st_mtime_ns)
 
+        # Tahap 3b: Skill 1 — Agent Critic Auto-QC + Auto-Regen!
+        # Simulasikan Scene 1 frame polos/cacat -> Critic harus mendeteksi skor < 4 dan otomatis meregenerasi sampai lolos!
+        bad_frame = Path(script.scenes[0].frame_path or "")
+        Image.new("RGB", (320, 180), color=(0, 0, 0)).save(bad_frame, format="PNG")
+        script, critiques = self.critic.evaluate_and_refine_all(
+            script=script,
+            actor_map=actor_map,
+            producer=self.producer,
+            auto_regen_below=4,
+            max_regen_attempts=1,
+            mock_mode=True,
+        )
+        self.assertEqual(len(critiques), 2)
+        for c, sc in zip(critiques, script.scenes):
+            self.assertIsInstance(c, FrameCritique)
+            self.assertGreaterEqual(c.score, 4)
+            self.assertTrue(c.passed)
+            self.assertGreaterEqual(sc.qc_score or 0, 4)
+        self.assertIn("[Auto-Regen x1]", script.scenes[0].qc_notes or "")
+
         script = self.producer.generate_all_clips_and_audio(script=script, actor_map=actor_map, mock_mode=True, skip_existing=True)
         self.assertEqual(script.status, "assets_ready")
 
@@ -135,32 +181,46 @@ class TestEndToEndMockPipeline(unittest.TestCase):
             self.assertTrue(Path(scene.audio_path or "").exists())
             scene.approved = True
 
-        # Tahap 4A: FFmpeg Assembly (ASS Safe-Zone + BGM Auto-Ducking + -14 LUFS + xfade + Dual Export + Watermark)
+        # Tahap 4A: FFmpeg Assembly (Viral White ASS + BGM Ducking + -14 LUFS + xfade + Dual Export + Maskot PiP + Split-Screen)
+        mascot_front = self.storage.get_actor_front_path(selected[0].actor_id)
         summary = self.editor.assemble_episode(
             script=script,
             project_dir=pdir,
             burn_subtitles=True,
+            subtitle_style="viral_white",
             enable_bgm=True,
             enable_loudnorm=True,
             enable_transitions=True,
             export_dual_format=True,
             watermark_text="@StudioAI",
+            enable_mascot_overlay=True,
+            mascot_image_path=mascot_front,
+            export_split_screen=True,
         )
         self.assertIsInstance(summary, RenderOutputSummary)
         final_video = Path(summary.primary_video_path)
         secondary_video = Path(summary.secondary_video_path or "")
+        split_video = Path(summary.split_screen_video_path or "")
         self.assertTrue(final_video.exists())
         self.assertTrue(secondary_video.exists())
+        self.assertTrue(split_video.exists())
         self.assertEqual(summary.secondary_aspect_ratio, "9:16")
+        self.assertEqual(summary.mascot_used, selected[0].actor_id)
         self.assertGreater(final_video.stat().st_size, 10_000)
         self.assertGreater(secondary_video.stat().st_size, 10_000)
+        self.assertGreater(split_video.stat().st_size, 10_000)
         self.assertGreater(summary.duration_seconds, 5.0)
         self.assertTrue((pdir / "subtitles.srt").exists())
         self.assertTrue((pdir / "subtitles.ass").exists())
+        self.assertIn("&H00FFFFFF", (pdir / "subtitles.ass").read_text(encoding="utf-8"))
         self.assertIsNotNone(summary.bgm_used)
 
-        # Verifikasi stream video + audio + resolusi 16:9 & 9:16 memakai ffprobe
-        for path, exp_w, exp_h in [(final_video, 1280, 720), (secondary_video, 720, 1280)]:
+        # Verifikasi stream video + audio + resolusi 16:9, 9:16 Dual & 9:16 Split-Screen memakai ffprobe
+        for path, exp_w, exp_h in [
+            (final_video, 1280, 720),
+            (secondary_video, 720, 1280),
+            (split_video, 720, 1280),
+        ]:
             probe = subprocess.run(
                 ["ffprobe", "-v", "error", "-show_streams", "-of", "json", str(path)],
                 capture_output=True,
@@ -175,12 +235,17 @@ class TestEndToEndMockPipeline(unittest.TestCase):
             self.assertEqual(vstream.get("width"), exp_w)
             self.assertEqual(vstream.get("height"), exp_h)
 
-        # Tahap 4B: Agent 4 Social Packager (Caption IG/TikTok/FB/YT + 2 Thumbnail + AI Disclosure)
+        # Tahap 4B: Agent 4 Social Packager (Caption IG/TikTok/FB/YT + 2 Thumbnail Editorial + AI Disclosure)
         pack = self.social_packager.generate_social_pack(script=script, mock_mode=True)
         self.assertIsInstance(pack, SocialMediaPack)
         self.assertTrue((pdir / "social_pack.json").exists())
-        self.assertTrue(Path(pack.thumbnail_16x9_path or "").exists())
-        self.assertTrue(Path(pack.cover_9x16_path or "").exists())
+        thumb16 = Path(pack.thumbnail_16x9_path or "")
+        cover9 = Path(pack.cover_9x16_path or "")
+        self.assertTrue(thumb16.exists())
+        self.assertTrue(cover9.exists())
+        with Image.open(thumb16) as im16, Image.open(cover9) as im9:
+            self.assertEqual(im16.size, (1280, 720))
+            self.assertEqual(im9.size, (720, 1280))
         self.assertIn("AI-generated", pack.ai_disclosure_reminder)
 
         # Update SQLite History & verifikasi
@@ -201,8 +266,8 @@ class TestEndToEndMockPipeline(unittest.TestCase):
         self.storage.delete_project(script.project_slug, delete_files=True)
         self.assertEqual(len(self.storage.list_actors()), 3)
 
-    def test_saved_themes_and_auto_prompt_generation(self) -> None:
-        from core.schemas import ThemePreset
+    def test_saved_themes_auto_prompt_and_7_visual_styles(self) -> None:
+        from core.schemas import ThemePreset, VISUAL_STYLE_PRESETS
 
         # 1. Pastikan tema bawaan tersimpan otomatis di SQLite
         themes = self.storage.list_themes()
@@ -226,7 +291,6 @@ class TestEndToEndMockPipeline(unittest.TestCase):
             self.assertTrue(len(generated["showrunner_instruction"]) > 10)
             self.assertTrue(len(generated["director_instruction"]) > 10)
 
-            # Pastikan Showrunner + Director menginjeksi arahan tema tersebut
             ep = self.showrunner.generate_script(
                 series_title=theme.default_series_title,  # type: ignore[union-attr]
                 episode_number=1,
@@ -262,16 +326,18 @@ class TestEndToEndMockPipeline(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.storage.delete_theme("presenter_ai")
 
-
-        # 4. Verifikasi 4 Visual Style Presets (Realistis Manusia, 2D Realistis, 2D Lego, 2D Roblox)
-        from core.schemas import VISUAL_STYLE_PRESETS
-
-        for style_key, expected_token in [
+        # 4. Verifikasi seluruh 7 Visual Style Presets (termasuk 2D Komik, 2D Kartun Nusantara, 2D Chibi Flat)
+        expected_styles = [
             ("realistic_human", "Photorealistic"),
             ("2d_realistic", "2D cinematic"),
+            ("2d_comic", "indie comic"),
+            ("2d_hikarsa", "diorama"),
+            ("2d_chibi_flat", "flat vector chibi"),
             ("2d_lego", "LEGO"),
             ("2d_roblox", "Roblox"),
-        ]:
+        ]
+        self.assertEqual(len(VISUAL_STYLE_PRESETS), len(expected_styles))
+        for style_key, expected_token in expected_styles:
             ep_style = self.showrunner.generate_script(
                 series_title="Tes Style",
                 episode_number=1,

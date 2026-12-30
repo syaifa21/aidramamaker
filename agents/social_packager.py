@@ -10,7 +10,7 @@ from typing import Callable, Optional
 
 from PIL import Image, ImageDraw, ImageOps
 
-from core.config import AppConfig
+from core.config import AppConfig, run_with_retry
 from core.schemas import EpisodeScript, SocialMediaPack
 from core.storage import StudioStorage, load_ui_font
 
@@ -160,11 +160,13 @@ class SocialPackagerAgent:
             "- pinned_comment (pertanyaan pancing diskusi)"
         )
 
-        interaction = client.interactions.create(
-            model=self.config.gemini_text_model,
-            input=prompt,
-            generation_config={"thinking_level": "minimal"},
-            response_format=SocialMediaPack.model_json_schema(),
+        interaction = run_with_retry(
+            lambda: client.interactions.create(
+                model=self.config.gemini_text_model,
+                input=prompt,
+                generation_config={"thinking_level": "minimal"},
+                response_format=SocialMediaPack.model_json_schema(),
+            )
         )
         raw_text = interaction.output_text or ""
         if not raw_text.strip():
@@ -179,7 +181,7 @@ class SocialPackagerAgent:
         badge_text: str,
         aspect_ratio: str = "16:9",
     ) -> Path:
-        """Merender Thumbnail YouTube (16:9) atau Cover Reels/TikTok (9:16) kontras tinggi dengan Safe Zone."""
+        """Merender Thumbnail YouTube (16:9) atau Cover Reels/TikTok (9:16) bergaya Editorial Majalah CTR tinggi."""
         is_vertical = aspect_ratio == "9:16"
         width, height = (720, 1280) if is_vertical else (1280, 720)
 
@@ -189,50 +191,120 @@ class SocialPackagerAgent:
         else:
             canvas = Image.new("RGBA", (width, height), color=(15, 23, 42, 255))
 
-        # Overlay gradien gelap agar teks headline sangat terbaca di layar HP
+        # 1. Vignette sinematik atas & bawah gaya cover majalah editorial agar subjek tetap fokus & teks pop
         overlay = Image.new("RGBA", (width, height), color=(0, 0, 0, 0))
         draw_ov = ImageDraw.Draw(overlay)
 
-        band_start = int(height * (0.48 if is_vertical else 0.50))
-        band_end = int(height * (0.82 if is_vertical else 1.0))
+        # Top subtle dark gradient untuk eyebrow tag
+        top_band = int(height * (0.24 if is_vertical else 0.22))
+        for y in range(top_band):
+            ratio = 1.0 - (y / max(1, top_band))
+            alpha = int(155 * (ratio**1.3))
+            draw_ov.line([(0, y), (width, y)], fill=(6, 9, 18, alpha))
+
+        # Bottom editorial gradient kuat untuk headline dua-warna
+        band_start = int(height * (0.44 if is_vertical else 0.42))
+        band_end = int(height * (0.86 if is_vertical else 1.0))
         for y in range(band_start, band_end):
             ratio = (y - band_start) / max(1, band_end - band_start)
-            alpha = int(215 * min(1.0, ratio * 1.4))
-            draw_ov.line([(0, y), (width, y)], fill=(8, 12, 24, alpha))
+            alpha = int(232 * min(1.0, (ratio**1.15) * 1.25))
+            draw_ov.line([(0, y), (width, y)], fill=(7, 10, 20, alpha))
         if is_vertical:
-            # Gelap merata di area bawah agar cover tetap rapi
-            draw_ov.rectangle([0, band_end, width, height], fill=(8, 12, 24, 185))
+            draw_ov.rectangle([0, band_end, width, height], fill=(7, 10, 20, 220))
+
+        # Frame tipis majalah editorial di tepi
+        inset = 22 if is_vertical else 24
+        draw_ov.rectangle(
+            [inset, inset, width - inset, height - inset],
+            outline=(255, 255, 255, 42),
+            width=2,
+        )
+
+        # Eyebrow pill gelap transparan + titik merah editorial di zona aman atas
+        badge_font = load_ui_font(20 if is_vertical else 22, bold=True)
+        stamp_font = load_ui_font(16 if is_vertical else 18, bold=True)
+        bx = 44
+        by = 156 if is_vertical else 42
+        badge_clean = badge_text[:34]
+        tmp_draw = ImageDraw.Draw(overlay)
+        bbox = tmp_draw.textbbox((0, 0), badge_clean, font=badge_font)
+        bw = (bbox[2] - bbox[0]) + 52
+        bh = (bbox[3] - bbox[1]) + 20
+        draw_ov.rounded_rectangle(
+            [bx, by, bx + bw, by + bh],
+            radius=bh // 2,
+            fill=(15, 23, 42, 215),
+            outline=(239, 68, 68, 220),
+            width=2,
+        )
+        dot_r = 6
+        dot_cx = bx + 20
+        dot_cy = by + bh // 2
+        draw_ov.ellipse([dot_cx - dot_r, dot_cy - dot_r, dot_cx + dot_r, dot_cy + dot_r], fill=(239, 68, 68, 255))
 
         canvas = Image.alpha_composite(canvas, overlay).convert("RGB")
         draw = ImageDraw.Draw(canvas)
 
-        badge_font = load_ui_font(22 if is_vertical else 24, bold=True)
-        title_font = load_ui_font(46 if is_vertical else 54, bold=True)
+        # Teks Eyebrow & stempel editorial kanan atas
+        draw.text((bx + 36, by + 8), badge_clean, fill=(248, 250, 252), font=badge_font)
+        stamp_txt = "AI EDITION"
+        st_bbox = draw.textbbox((0, 0), stamp_txt, font=stamp_font)
+        st_w = st_bbox[2] - st_bbox[0]
+        draw.text((width - inset - st_w - 18, by + 10), stamp_txt, fill=(203, 213, 225), font=stamp_font)
 
-        # Badge di zona aman atas (9:16 di bawah status bar; 16:9 di pojok kiri atas)
-        bx = 44
-        by = 170 if is_vertical else 38
-        badge_clean = badge_text[:34]
-        bbox = draw.textbbox((0, 0), badge_clean, font=badge_font)
-        bw = (bbox[2] - bbox[0]) + 32
-        bh = (bbox[3] - bbox[1]) + 18
-        draw.rounded_rectangle([bx, by, bx + bw, by + bh], radius=10, fill=(234, 179, 8))
-        draw.text((bx + 16, by + 7), badge_clean, fill=(10, 14, 24), font=badge_font)
+        # 2. Headline Editorial Dua-Warna (Putih tegas + Punchline Crimson/Gold + Vertical Accent Bar '|')
+        title_font = load_ui_font(48 if is_vertical else 60, bold=True)
+        wrap_chars = 16 if is_vertical else 25
+        lines = textwrap.wrap(title_text.strip().upper(), width=wrap_chars)[:3] or ["AI VIDEO STUDIO"]
 
-        # Judul besar di Safe Zone (9:16 di tengah-bawah di atas caption TikTok/Reels; 16:9 di bawah kiri)
-        wrap_chars = 18 if is_vertical else 28
-        lines = textwrap.wrap(title_text.upper(), width=wrap_chars)[:3]
-        tx = 46
-        ty = int(height * 0.54) if is_vertical else int(height * 0.62)
-        line_step = 58 if is_vertical else 66
+        bar_x = 44
+        tx = bar_x + 22
+        line_step = 64 if is_vertical else 76
+        block_h = len(lines) * line_step
+        ty = int(height * 0.54) if is_vertical else max(int(height * 0.52), height - block_h - 62)
 
+        # Vertical accent cursor bar bergaya majalah di sisi kiri blok headline
+        draw.rounded_rectangle(
+            [bar_x, ty + 4, bar_x + 9, ty + block_h - 8],
+            radius=4,
+            fill=(239, 68, 68),
+        )
+
+        last_idx = len(lines) - 1
         for idx, line in enumerate(lines):
             y = ty + idx * line_step
-            # Stroke hitam tebal agar pop di feed HP
-            for ox, oy in [(-3, -3), (3, -3), (-3, 3), (3, 3), (0, 4)]:
-                draw.text((tx + ox, y + oy), line, fill=(0, 0, 0), font=title_font)
-            color = (254, 240, 138) if idx == 0 else (255, 255, 255)
-            draw.text((tx, y), line, fill=color, font=title_font)
+            is_punchline = (idx == last_idx and len(lines) > 1) or (len(lines) == 1)
+
+            if is_punchline and len(lines) > 1:
+                # Baris punchline terakhir memakai highlight bar crimson editorial + teks putih super kontras
+                lbbox = draw.textbbox((0, 0), line, font=title_font)
+                lw = lbbox[2] - lbbox[0]
+                lh = lbbox[3] - lbbox[1]
+                pad_x, pad_y = 14, 8
+                draw.rounded_rectangle(
+                    [tx - pad_x + 4, y - pad_y + 4, tx + lw + pad_x + 4, y + lh + pad_y + 6],
+                    radius=8,
+                    fill=(10, 12, 20),
+                )
+                draw.rounded_rectangle(
+                    [tx - pad_x, y - pad_y, tx + lw + pad_x, y + lh + pad_y + 2],
+                    radius=8,
+                    fill=(220, 38, 38),
+                )
+                draw.text((tx, y), line, fill=(255, 255, 255), font=title_font)
+                # Accent cursor '|' emas di akhir punchline
+                cursor_x = tx + lw + pad_x + 10
+                draw.rounded_rectangle([cursor_x, y + 2, cursor_x + 7, y + lh + 2], radius=3, fill=(250, 204, 21))
+            else:
+                # Baris lead: putih bersih tebal dengan drop shadow & outline hitam tegas
+                for ox, oy in [(-3, -3), (3, -3), (-3, 3), (3, 3), (0, 5), (4, 5)]:
+                    draw.text((tx + ox, y + oy), line, fill=(8, 10, 18), font=title_font)
+                text_color = (255, 255, 255) if len(lines) > 1 else (254, 240, 138)
+                draw.text((tx, y), line, fill=text_color, font=title_font)
+
+        # Garis tipis aksen emas di bawah blok headline
+        accent_y = ty + block_h + 10
+        draw.rounded_rectangle([bar_x, accent_y, bar_x + (150 if is_vertical else 220), accent_y + 5], radius=3, fill=(250, 204, 21))
 
         output_path.parent.mkdir(parents=True, exist_ok=True)
         canvas.save(output_path, format="PNG")

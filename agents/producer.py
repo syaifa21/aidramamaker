@@ -16,7 +16,7 @@ from typing import Callable, Optional
 import requests
 from PIL import Image, ImageDraw, ImageOps
 
-from core.config import AppConfig
+from core.config import AppConfig, run_with_retry
 from core.schemas import ActorProfile, EpisodeScript, Scene
 from core.storage import StudioStorage, load_ui_font
 from core.video_editor import VideoEditor
@@ -36,30 +36,6 @@ GEMINI_PRESET_VOICES = {
     "leda",
     "callirrhoe",
 }
-
-
-def _run_with_retry(
-    fn: Callable[[], object],
-    max_retries: int = 3,
-    base_delay: float = 2.0,
-) -> object:
-    """Auto-retry dengan exponential backoff untuk mengatasi error sementara / 429 Rate Limit."""
-    last_exc: Optional[Exception] = None
-    for attempt in range(max_retries):
-        try:
-            return fn()
-        except Exception as exc:
-            last_exc = exc
-            msg = str(exc).lower()
-            is_retryable = any(
-                tok in msg for tok in ("429", "rate", "quota", "timeout", "temporarily", "unavailable", "503", "502", "connection")
-            )
-            if not is_retryable or attempt == max_retries - 1:
-                raise
-            time.sleep(base_delay * (2**attempt))
-    if last_exc:
-        raise last_exc
-    raise RuntimeError("Retry gagal tanpa detail error.")
 
 
 class ProducerAgent:
@@ -96,16 +72,19 @@ class ProducerAgent:
             expected = paths["root"] / "frames" / f"scene_{scene.scene_number:02d}.png"
             if skip_existing and expected.exists() and expected.stat().st_size > 1024:
                 return scene, expected, True
-            frame_file = _run_with_retry(
+            frame_file = run_with_retry(
                 lambda: self.generate_first_frame(scene, script, paths["root"], actor_map, mock_mode=use_mock)
             )
-            return scene, frame_file, False  # type: ignore[return-value]
+            return scene, frame_file, False
 
         with ThreadPoolExecutor(max_workers=workers) as pool:
             futures = {pool.submit(_work, sc): sc for sc in script.scenes}
             for fut in as_completed(futures):
                 scene, frame_file, skipped = fut.result()
                 scene.frame_path = str(frame_file)
+                if not skipped:
+                    scene.qc_score = None
+                    scene.qc_notes = None
                 with lock:
                     completed += 1
                     status_txt = "dilewati (sudah ada)" if skipped else "selesai"
@@ -146,9 +125,9 @@ class ProducerAgent:
             if expected_frame.exists() and expected_frame.stat().st_size > 1024:
                 frame_file = expected_frame
             else:
-                frame_file = _run_with_retry(
+                frame_file = run_with_retry(
                     lambda: self.generate_first_frame(scene, script, paths["root"], actor_map, mock_mode=use_mock)
-                )  # type: ignore[assignment]
+                )
             scene.frame_path = str(frame_file)
 
             expected_clip = paths["root"] / "clips" / f"scene_{scene.scene_number:02d}.mp4"
@@ -157,9 +136,9 @@ class ProducerAgent:
                 clip_file = expected_clip
                 clip_skipped = True
             else:
-                clip_file = _run_with_retry(
+                clip_file = run_with_retry(
                     lambda: self.generate_video_clip(scene, script, paths["root"], actor_map, mock_mode=use_mock)
-                )  # type: ignore[assignment]
+                )
 
             # Jika mode LIVE + native_video_audio (lip-sync langsung Omni), tidak perlu panggil TTS terpisah (hemat biaya!)
             audio_file: Optional[Path] = None
@@ -177,9 +156,9 @@ class ProducerAgent:
                 if skip_existing and existing_audio and existing_audio.stat().st_size > 1024:
                     audio_file = existing_audio
                 else:
-                    audio_file = _run_with_retry(
+                    audio_file = run_with_retry(
                         lambda: self.generate_tts_audio(scene, script, paths["root"], actor_map, mock_mode=use_mock)
-                    )  # type: ignore[assignment]
+                    )
 
             return scene, frame_file, clip_file, audio_file, clip_skipped
 
@@ -342,10 +321,11 @@ class ProducerAgent:
             ref_path = Path(ref_str)
             if ref_path.exists():
                 b64 = base64.b64encode(ref_path.read_bytes()).decode("utf-8")
+                mime = "image/jpeg" if ref_path.suffix.lower() in (".jpg", ".jpeg") else "image/png"
                 input_parts.append(
                     {
                         "type": "image",
-                        "mime_type": "image/png",
+                        "mime_type": mime,
                         "data": b64,
                     }
                 )
@@ -417,10 +397,12 @@ class ProducerAgent:
             api_key=self.config.gemini_api_key,
             http_options=types.HttpOptions(timeout=600_000),
         )
+        uploaded_names: list[str] = []
 
         def upload_and_wait(local_path: Path) -> tuple[str, str]:
             uploaded = client.files.upload(file=str(local_path))
             name = uploaded.name
+            uploaded_names.append(name)
             for _ in range(60):
                 meta = client.files.get(name=name)
                 state = getattr(meta, "state", None)
@@ -432,41 +414,49 @@ class ProducerAgent:
                 time.sleep(2)
             raise TimeoutError(f"Timeout menunggu file {local_path.name} berstatus ACTIVE.")
 
-        input_parts: list[dict] = []
-        frame_uri, frame_mime = upload_and_wait(frame_path)
-        input_parts.append({"type": "image", "uri": frame_uri, "mime_type": frame_mime})
+        try:
+            input_parts: list[dict] = []
+            frame_uri, frame_mime = upload_and_wait(frame_path)
+            input_parts.append({"type": "image", "uri": frame_uri, "mime_type": frame_mime})
 
-        # Sertakan hingga 3 referensi wajah aktor untuk menjaga konsistensi gerak
-        for ref_str in scene.reference_images[:3]:
-            ref_path = Path(ref_str)
-            if ref_path.exists():
-                ref_uri, ref_mime = upload_and_wait(ref_path)
-                input_parts.append({"type": "image", "uri": ref_uri, "mime_type": ref_mime})
+            # Sertakan hingga 3 referensi wajah aktor untuk menjaga konsistensi gerak
+            for ref_str in scene.reference_images[:3]:
+                ref_path = Path(ref_str)
+                if ref_path.exists():
+                    ref_uri, ref_mime = upload_and_wait(ref_path)
+                    input_parts.append({"type": "image", "uri": ref_uri, "mime_type": ref_mime})
 
-        prompt_text = (scene.video_prompt or scene.action_description).strip()
-        if "starting frame" not in prompt_text.lower() and "first frame" not in prompt_text.lower():
-            prompt_text = f"Use the first image as the starting frame. {prompt_text}"
-        input_parts.append({"type": "text", "text": prompt_text})
+            prompt_text = (scene.video_prompt or scene.action_description).strip()
+            if "starting frame" not in prompt_text.lower() and "first frame" not in prompt_text.lower():
+                prompt_text = f"Use the first image as the starting frame. {prompt_text}"
+            input_parts.append({"type": "text", "text": prompt_text})
 
-        clamped_dur = max(3, min(15, int(scene.duration_seconds)))
-        interaction = client.interactions.create(
-            model=self.config.gemini_video_model,
-            input=input_parts,
-            response_format={
-                "type": "video",
-                "delivery": "uri",
-                "aspect_ratio": script.aspect_ratio,
-                "duration": f"{clamped_dur}s",
-                "resolution": "720p",
-            },
-        )
-        output_video = interaction.output_video
-        if not output_video or not output_video.uri:
-            raise RuntimeError(f"Model video {self.config.gemini_video_model} tidak mengembalikan output video.")
+            clamped_dur = max(3, min(15, int(scene.duration_seconds)))
+            interaction = client.interactions.create(
+                model=self.config.gemini_video_model,
+                input=input_parts,
+                response_format={
+                    "type": "video",
+                    "delivery": "uri",
+                    "aspect_ratio": script.aspect_ratio,
+                    "duration": f"{clamped_dur}s",
+                    "resolution": "720p",
+                },
+            )
+            output_video = interaction.output_video
+            if not output_video or not output_video.uri:
+                raise RuntimeError(f"Model video {self.config.gemini_video_model} tidak mengembalikan output video.")
 
-        video_bytes = client.files.download(file=output_video.uri)
-        out_path.write_bytes(video_bytes)
-        return out_path
+            video_bytes = client.files.download(file=output_video.uri)
+            out_path.write_bytes(video_bytes)
+            return out_path
+        finally:
+            # Bersihkan file sementara di Gemini Files API agar kuota storage tetap lega
+            for fname in uploaded_names:
+                try:
+                    client.files.delete(name=fname)
+                except Exception:
+                    pass
 
     # ------------------------------------------------------------------
     # 3. TTS Audio Generation (per Scene, Actor Voice ID)

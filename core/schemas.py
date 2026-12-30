@@ -124,6 +124,10 @@ class Scene(BaseModel):
     clip_path: Optional[str] = None
     audio_path: Optional[str] = None
 
+    # Diisi oleh Agent Critic (Auto-QC Kualitas Visual)
+    qc_score: Optional[int] = Field(default=None, ge=1, le=5)
+    qc_notes: Optional[str] = Field(default=None, max_length=600)
+
     # Human-in-the-loop approval per scene
     approved: bool = False
 
@@ -204,6 +208,21 @@ VISUAL_STYLE_PRESETS: dict[str, dict[str, str]] = {
         "prompt": "High-detail semi-realistic 2D cinematic animation, modern anime cinema aesthetic, expressive natural faces, painterly backgrounds, dramatic lighting, crisp linework, 4K 2D illustration",
         "likeness_rule": "Keep recognizable facial features, hair, and outfit of {names} rendered in semi-realistic 2D cinematic illustration style. Crisp 2D animation keyframe, no 3D render, no text, no watermark.",
     },
+    "2d_comic": {
+        "label": "2D Kartun Komik",
+        "prompt": "Dramatic 2D indie comic illustration style, bold ink outlines, expressive stylized cartoon characters, moody cel-shaded shadows, graphic novel cinematic atmosphere, 4K 2D cartoon film",
+        "likeness_rule": "Adapt each reference actor ({names}) into an expressive 2D indie comic cartoon character keeping their distinct face shape, hair, and outfit details. Bold ink lineart, moody cel-shading, no 3D render, no text, no watermark.",
+    },
+    "2d_hikarsa": {
+        "label": "2D Kartun Nusantara (Chibi Diorama)",
+        "prompt": "Charming Indonesian 2D folktale chibi cartoon characters with thick bold dark-brown outlines, round cute proportions, soft warm airbrushed cheek shading, expressive cartoon eyes, set inside a warm cozy softly-lit 3D miniature Indonesian village diorama background with woven bamboo walls and warm lantern glow, 4K 2D-over-3D diorama animation",
+        "likeness_rule": "Adapt each reference actor ({names}) into a cute Indonesian 2D chibi cartoon character with thick bold dark outlines, round face, soft warm shading, and recognizable hair/outfit/batik details, composited seamlessly into a warm 3D-lit miniature village diorama background. No text, no watermark.",
+    },
+    "2d_chibi_flat": {
+        "label": "2D Chibi Flat (Minimalis)",
+        "prompt": "Playful borderless 2D flat vector chibi animation style, oversized rounded square heads, cute simple arched or dot eyes, minimalist geometric outfits, clean flat pastel and bold solid colors, paper-cut South Park inspired modern 2D web cartoon aesthetic, crisp clean vector shapes",
+        "likeness_rule": "Adapt each reference actor ({names}) into a cute minimalist borderless 2D flat-vector chibi character with oversized rounded head, simple expressive eyes, and signature hair and outfit colors. Clean flat 2D vector animation still, no outlines, no 3D shading, no text, no watermark.",
+    },
     "2d_lego": {
         "label": "2D Lego",
         "prompt": "Playful 2D stylized LEGO brick animation style, glossy modular brick characters and brick-built environments, bold vibrant colors, clean cel-shaded 2D brick cinema aesthetic",
@@ -274,6 +293,22 @@ class DirectorBatchOutput(BaseModel):
     scenes: list[DirectorScenePrompts] = Field(..., min_length=1)
 
 
+class FrameCritique(BaseModel):
+    """Hasil evaluasi Auto-QC Agent Critic untuk satu First-Frame sebelum masuk tahap Video I2V."""
+
+    scene_number: int = Field(..., ge=1)
+    score: int = Field(..., ge=1, le=5, description="Skor total kualitas visual 1-5 (>=4 lolos)")
+    passed: bool = Field(..., description="True jika score >= 4 dan layak dianimasikan ke I2V")
+    face_consistency: int = Field(..., ge=1, le=5, description="Konsistensi wajah/outfit aktor vs Talent Bank")
+    visual_quality: int = Field(..., ge=1, le=5, description="Kualitas estetika, anatomi, bebas teks/artefak")
+    issues: list[str] = Field(default_factory=list, description="Daftar temuan kekurangan singkat")
+    improved_prompt: Optional[str] = Field(
+        default=None,
+        max_length=4000,
+        description="Prompt perbaikan jika skor < 4 agar auto-regenerasi lebih akurat",
+    )
+
+
 class ProjectRecord(BaseModel):
     """Baris metadata proyek yang disimpan di SQLite `database.db`."""
 
@@ -316,15 +351,18 @@ class SocialMediaPack(BaseModel):
 
 
 class RenderOutputSummary(BaseModel):
-    """Ringkasan hasil render FFmpeg termasuk file Dual-Format Export & subtitle."""
+    """Ringkasan hasil render FFmpeg termasuk Dual-Format Export, Maskot PiP, Split-Screen & subtitle."""
 
     primary_video_path: str
     duration_seconds: float
     aspect_ratio: str
     secondary_video_path: Optional[str] = None
     secondary_aspect_ratio: Optional[str] = None
+    split_screen_video_path: Optional[str] = None
+    mascot_used: Optional[str] = None
     ass_subtitle_path: Optional[str] = None
     srt_subtitle_path: Optional[str] = None
     bgm_used: Optional[str] = None
     loudness_normalized: bool = True
+
 
