@@ -262,7 +262,7 @@ class EpisodeScript(BaseModel):
     theme_id: str = Field(default="drama_ai", max_length=64)
     theme_name: str = Field(default="Drama AI", max_length=120)
     visual_style_preset: str = Field(default="realistic_human", max_length=64)
-    motion_mode: Literal["ai_video", "local_25d_motion", "puppet_2d"] = "ai_video"
+    motion_mode: Literal["ai_video", "local_25d_motion", "puppet_2d", "cozy_procedural"] = "ai_video"
     director_instruction: str = Field(default="", max_length=1500)
     genre: str = Field(default="Drama Thriller", max_length=100)
     visual_style: str = Field(

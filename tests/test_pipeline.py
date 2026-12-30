@@ -435,6 +435,39 @@ class TestEndToEndMockPipeline(unittest.TestCase):
             self.assertTrue(Path(sc.audio_path or "").exists())
             self.assertGreater(Path(sc.clip_path or "").stat().st_size, 5_000)
 
+    def test_cozy_procedural_bridge_and_mock_pipeline(self) -> None:
+        actors = self.storage.seed_sample_actors()
+        actor_map = self.storage.get_actor_map()
+
+        ep = self.showrunner.generate_script(
+            series_title="Tes Animasi Cozy",
+            episode_number=1,
+            idea="Uji integrasi Animasi Cozy Three.js prosedural dengan lip-sync audio.",
+            actors=actors[:2],
+            aspect_ratio="9:16",
+            num_scenes=2,
+            mock_mode=True,
+        )
+        ep = self.director.build_prompts(ep, actor_map=actor_map, mock_mode=True)
+        ep = self.producer.generate_all_clips_and_audio(
+            ep,
+            actor_map=actor_map,
+            mock_mode=True,
+            skip_existing=False,
+            motion_mode="cozy_procedural",
+        )
+        self.assertEqual(ep.motion_mode, "cozy_procedural")
+        pdir = self.storage.project_dir(ep.project_slug)
+        cozy_dir = pdir / "_cozy_proj"
+        self.assertTrue((cozy_dir / "lembar-karakter.json").exists())
+        self.assertTrue((cozy_dir / "naskah.json").exists())
+        naskah = json.loads((cozy_dir / "naskah.json").read_text(encoding="utf-8"))
+        self.assertEqual(naskah["ukuran"], "9:16")
+        self.assertEqual(len(naskah["adegan"]), 2)
+        for sc in ep.scenes:
+            self.assertTrue(Path(sc.clip_path or "").exists())
+            self.assertTrue(Path(sc.audio_path or "").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

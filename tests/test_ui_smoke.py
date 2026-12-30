@@ -68,6 +68,8 @@ class TestDesktopUISmoke(unittest.TestCase):
                 self.assertTrue(app.studio_view.auto_regen_qc_var.get())
                 app.studio_view.motion_mode_option.set("0-Token Puppet (Mulut/Tangan + BG Reuse)")
                 self.assertEqual(app.studio_view._selected_motion_mode(), "puppet_2d")
+                app.studio_view.motion_mode_option.set("0-Token Animasi Cozy (Three.js Prosedural)")
+                self.assertEqual(app.studio_view._selected_motion_mode(), "cozy_procedural")
                 app.studio_view.enable_mascot_var.set(True)
                 self.assertIsNotNone(app.studio_view._resolve_mascot_image_path())
                 app.studio_view.export_split_screen_var.set(True)

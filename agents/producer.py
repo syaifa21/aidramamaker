@@ -17,6 +17,7 @@ import requests
 from PIL import Image, ImageDraw, ImageOps
 
 from core.config import AppConfig, run_with_retry
+from core.cozy_bridge import CozyProceduralEngine
 from core.puppet_animator import PuppetAnimator, extract_character_cutout
 from core.schemas import ActorProfile, EpisodeScript, Scene
 from core.storage import StudioStorage, load_ui_font
@@ -47,6 +48,7 @@ class ProducerAgent:
         self.storage = storage
         self.video_editor = video_editor
         self.puppet_animator = PuppetAnimator(config)
+        self.cozy_engine = CozyProceduralEngine(config)
         self._bg_lock = threading.Lock()
 
     # ------------------------------------------------------------------
@@ -115,7 +117,7 @@ class ProducerAgent:
         total = len(script.scenes)
         use_mock = self.config.mock_mode if mock_mode is None else mock_mode
         effective_motion = motion_mode or getattr(script, "motion_mode", "ai_video")
-        if effective_motion not in ("ai_video", "local_25d_motion", "puppet_2d"):
+        if effective_motion not in ("ai_video", "local_25d_motion", "puppet_2d", "cozy_procedural"):
             effective_motion = "ai_video"
         script.motion_mode = effective_motion  # type: ignore[assignment]
         workers = max(1, min(self.config.producer_max_workers, total))
@@ -124,6 +126,7 @@ class ProducerAgent:
 
         if progress_cb:
             mode_label = {
+                "cozy_procedural": "0-Token Animasi Cozy (Three.js Prosedural)",
                 "puppet_2d": "0-Token Puppet (Mulut/Tangan + BG Reuse)",
                 "local_25d_motion": "0-Token 2.5D Parallax",
                 "ai_video": "I2V Omni",
@@ -132,6 +135,58 @@ class ProducerAgent:
                 0.05,
                 f"[Producer] Membuat klip ({mode_label}) & audio untuk {total} scene paralel ({workers} worker, resume={skip_existing})...",
             )
+
+        if effective_motion == "cozy_procedural":
+            # 1. Buat TTS audio untuk seluruh scene terlebih dahulu
+            for idx, sc in enumerate(script.scenes, start=1):
+                existing_audio = next(
+                    (
+                        paths["root"] / "audio" / f"scene_{sc.scene_number:02d}{ext}"
+                        for ext in (".wav", ".mp3")
+                        if (paths["root"] / "audio" / f"scene_{sc.scene_number:02d}{ext}").exists()
+                    ),
+                    None,
+                )
+                if skip_existing and existing_audio and existing_audio.stat().st_size > 1024:
+                    audio_file = existing_audio
+                else:
+                    audio_file = run_with_retry(
+                        lambda s=sc: self.generate_tts_audio(s, script, paths["root"], actor_map, mock_mode=use_mock)
+                    )
+                sc.audio_path = str(audio_file)
+                if progress_cb:
+                    progress_cb(0.05 + 0.35 * (idx / max(1, total)), f"[Producer] Audio TTS Scene {sc.scene_number:02d} siap.")
+
+            if use_mock:
+                # Siapkan proyek Cozy (verifikasi lembar-karakter.json + naskah.json) & gunakan klip mock cepat
+                self.cozy_engine.prepare_cozy_project(script=script, actor_map=actor_map, project_dir=paths["root"])
+                for sc in script.scenes:
+                    frame_file = self.generate_first_frame(sc, script, paths["root"], actor_map, mock_mode=True)
+                    sc.frame_path = str(frame_file)
+                    clip_out = paths["root"] / "clips" / f"scene_{sc.scene_number:02d}.mp4"
+                    sc.clip_path = str(
+                        self.video_editor.create_ken_burns_clip(
+                            image_path=frame_file,
+                            output_clip_path=clip_out,
+                            duration_seconds=sc.duration_seconds,
+                            aspect_ratio=script.aspect_ratio,
+                        )
+                    )
+            else:
+                self.cozy_engine.render_episode_clips(
+                    script=script,
+                    actor_map=actor_map,
+                    project_dir=paths["root"],
+                    hemat=True,
+                    log_cb=(lambda msg: progress_cb(0.75, msg)) if progress_cb else None,
+                )
+
+            script.status = "assets_ready"
+            self.storage.save_episode_script(script)
+            self.storage.upsert_project_record(script, mock_mode=use_mock)
+            if progress_cb:
+                progress_cb(1.0, f"[Producer] Semua klip Animasi Cozy & audio ({total} scene) siap!")
+            return script
 
         def _work(scene: Scene) -> tuple[Scene, Optional[Path], Path, Optional[Path], bool]:
             # 1. Audio TTS (jika puppet_2d, audio wajib dibuat DULU sebelum lip-sync!)

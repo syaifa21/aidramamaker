@@ -628,8 +628,9 @@ class EpisodeStudioView(ctk.CTkFrame):
                 "AI Video Omni",
                 "0-Token 2.5D Parallax",
                 "0-Token Puppet (Mulut/Tangan + BG Reuse)",
+                "0-Token Animasi Cozy (Three.js Prosedural)",
             ],
-            width=245,
+            width=265,
             height=26,
             font=ctk.CTkFont(size=11),
             fg_color="#1E3A5F",
@@ -1355,7 +1356,9 @@ class EpisodeStudioView(ctk.CTkFrame):
         self.selected_visual_style_preset = preset_key
         self.visual_style_preset_seg.set(VISUAL_STYLE_PRESETS[preset_key]["label"])
         mm = getattr(script, "motion_mode", "ai_video")
-        if mm == "puppet_2d":
+        if mm == "cozy_procedural":
+            self.motion_mode_option.set("0-Token Animasi Cozy (Three.js Prosedural)")
+        elif mm == "puppet_2d":
             self.motion_mode_option.set("0-Token Puppet (Mulut/Tangan + BG Reuse)")
         elif mm == "local_25d_motion":
             self.motion_mode_option.set("0-Token 2.5D Parallax")
@@ -2122,6 +2125,8 @@ class EpisodeStudioView(ctk.CTkFrame):
 
     def _selected_motion_mode(self) -> str:
         val = self.motion_mode_option.get()
+        if "Cozy" in val:
+            return "cozy_procedural"
         if "Puppet" in val:
             return "puppet_2d"
         if "2.5D" in val:
@@ -2192,7 +2197,7 @@ class EpisodeStudioView(ctk.CTkFrame):
 
         def task() -> EpisodeScript:
             actor_map = self.storage.get_actor_map()
-            if motion_mode == "puppet_2d":
+            if motion_mode in ("puppet_2d", "cozy_procedural"):
                 return self.producer.generate_all_clips_and_audio(
                     script=script,
                     actor_map=actor_map,
