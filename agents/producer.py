@@ -105,19 +105,25 @@ class ProducerAgent:
         actor_map: dict[str, ActorProfile],
         mock_mode: Optional[bool] = None,
         skip_existing: bool = True,
+        motion_mode: Optional[str] = None,
         progress_cb: Optional[ProgressCallback] = None,
     ) -> EpisodeScript:
         paths = self.storage.create_project_workspace(script.project_slug)
         total = len(script.scenes)
         use_mock = self.config.mock_mode if mock_mode is None else mock_mode
+        effective_motion = motion_mode or getattr(script, "motion_mode", "ai_video")
+        if effective_motion not in ("ai_video", "local_25d_motion"):
+            effective_motion = "ai_video"
+        script.motion_mode = effective_motion  # type: ignore[assignment]
         workers = max(1, min(self.config.producer_max_workers, total))
         lock = threading.Lock()
         completed = 0
 
         if progress_cb:
+            mode_label = "0-Token 2.5D Parallax" if effective_motion == "local_25d_motion" else "I2V Omni"
             progress_cb(
                 0.05,
-                f"[Producer] Membuat klip I2V & audio untuk {total} scene paralel ({workers} worker, resume={skip_existing})...",
+                f"[Producer] Membuat klip ({mode_label}) & audio untuk {total} scene paralel ({workers} worker, resume={skip_existing})...",
             )
 
         def _work(scene: Scene) -> tuple[Scene, Path, Path, Optional[Path], bool]:
@@ -137,12 +143,19 @@ class ProducerAgent:
                 clip_skipped = True
             else:
                 clip_file = run_with_retry(
-                    lambda: self.generate_video_clip(scene, script, paths["root"], actor_map, mock_mode=use_mock)
+                    lambda: self.generate_video_clip(
+                        scene,
+                        script,
+                        paths["root"],
+                        actor_map,
+                        mock_mode=use_mock,
+                        motion_mode=effective_motion,
+                    )
                 )
 
-            # Jika mode LIVE + native_video_audio (lip-sync langsung Omni), tidak perlu panggil TTS terpisah (hemat biaya!)
+            # Jika mode LIVE + AI Video + native_video_audio (lip-sync langsung Omni), tidak perlu panggil TTS terpisah (hemat biaya!)
             audio_file: Optional[Path] = None
-            if (not use_mock) and scene.audio_mode == "native_video_audio":
+            if (not use_mock) and effective_motion != "local_25d_motion" and scene.audio_mode == "native_video_audio":
                 audio_file = None
             else:
                 existing_audio = next(
@@ -171,7 +184,14 @@ class ProducerAgent:
                 scene.audio_path = str(audio_file) if audio_file else None
                 with lock:
                     completed += 1
-                    tag = "resume/sudah ada" if skipped else ("native lip-sync" if audio_file is None else "selesai")
+                    if skipped:
+                        tag = "resume/sudah ada"
+                    elif effective_motion == "local_25d_motion":
+                        tag = "0-Token 2.5D"
+                    elif audio_file is None:
+                        tag = "native lip-sync"
+                    else:
+                        tag = "selesai"
                     if progress_cb:
                         progress_cb(
                             completed / max(1, total),
@@ -360,8 +380,10 @@ class ProducerAgent:
         project_dir: Path,
         actor_map: dict[str, ActorProfile],
         mock_mode: Optional[bool] = None,
+        motion_mode: Optional[str] = None,
     ) -> Path:
         use_mock = self.config.mock_mode if mock_mode is None else mock_mode
+        effective_motion = motion_mode or getattr(script, "motion_mode", "ai_video")
         frame_path = Path(scene.frame_path) if scene.frame_path else (project_dir / "frames" / f"scene_{scene.scene_number:02d}.png")
         if not frame_path.exists():
             frame_path = self.generate_first_frame(scene, script, project_dir, actor_map, mock_mode=use_mock)
@@ -369,6 +391,16 @@ class ProducerAgent:
 
         out_path = project_dir / "clips" / f"scene_{scene.scene_number:02d}.mp4"
         out_path.parent.mkdir(parents=True, exist_ok=True)
+
+        if effective_motion == "local_25d_motion":
+            return self.video_editor.create_25d_parallax_clip(
+                image_path=frame_path,
+                output_clip_path=out_path,
+                duration_seconds=scene.duration_seconds,
+                aspect_ratio=script.aspect_ratio,
+                scene_number=scene.scene_number,
+                camera_hint=scene.camera_direction,
+            )
 
         if use_mock:
             return self.video_editor.create_ken_burns_clip(

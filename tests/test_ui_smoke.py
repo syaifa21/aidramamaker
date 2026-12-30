@@ -54,15 +54,20 @@ class TestDesktopUISmoke(unittest.TestCase):
                     ("2D Chibi Flat (Minimalis)", "2d_chibi_flat"),
                     ("2D Lego", "2d_lego"),
                     ("2D Roblox", "2d_roblox"),
+                    ("3D Blok Cel-Shaded (Depth)", "3d_cel_roblox"),
+                    ("3D Stickman Kocak", "3d_stickman_kocak"),
+                    ("3D Diorama Miniatur", "3d_diorama"),
                 ]:
                     app.studio_view._on_select_visual_style(style_label)
                     app.update_idletasks()
                     self.assertEqual(app.studio_view.selected_visual_style_preset, expected_key)
 
-                # 4. Pastikan kontrol Critic (Stage 3) & Maskot PiP / Split-Screen / Subtitle Style (Stage 4A) terpasang
+                # 4. Pastikan kontrol Critic & 0-Token 2.5D (Stage 3) + Maskot PiP / Split-Screen / Subtitle Style (Stage 4A) terpasang
                 self.assertIsNotNone(app.critic)
                 self.assertIs(app.studio_view.critic, app.critic)
                 self.assertTrue(app.studio_view.auto_regen_qc_var.get())
+                app.studio_view.local_25d_motion_var.set(True)
+                self.assertTrue(app.studio_view.local_25d_motion_var.get())
                 app.studio_view.enable_mascot_var.set(True)
                 self.assertIsNotNone(app.studio_view._resolve_mascot_image_path())
                 app.studio_view.export_split_screen_var.set(True)

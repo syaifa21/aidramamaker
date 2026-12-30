@@ -613,6 +613,15 @@ class EpisodeStudioView(ctk.CTkFrame):
             variable=self.auto_regen_qc_var,
             font=ctk.CTkFont(size=11),
             text_color="#FDE68A",
+        ).pack(side="left", padx=(0, 12))
+
+        self.local_25d_motion_var = ctk.BooleanVar(value=False)
+        ctk.CTkCheckBox(
+            chk_row,
+            text="0-Token Gerak 2.5D (Hemat Token Video)",
+            variable=self.local_25d_motion_var,
+            font=ctk.CTkFont(size=11, weight="bold"),
+            text_color="#7DD3FC",
         ).pack(side="left")
 
         btn_bar = ctk.CTkFrame(hdr, fg_color="transparent")
@@ -1330,6 +1339,7 @@ class EpisodeStudioView(ctk.CTkFrame):
         preset_key = script.visual_style_preset if script.visual_style_preset in VISUAL_STYLE_PRESETS else "realistic_human"
         self.selected_visual_style_preset = preset_key
         self.visual_style_preset_seg.set(VISUAL_STYLE_PRESETS[preset_key]["label"])
+        self.local_25d_motion_var.set(getattr(script, "motion_mode", "ai_video") == "local_25d_motion")
         self.visual_style_entry.delete(0, "end")
         self.visual_style_entry.insert(0, script.visual_style)
         if script.director_instruction:
@@ -2095,6 +2105,7 @@ class EpisodeStudioView(ctk.CTkFrame):
         script = self.current_script
         use_mock = self.get_mock_mode()
         skip_existing = self.skip_existing_var.get()
+        motion_mode = "local_25d_motion" if self.local_25d_motion_var.get() else "ai_video"
 
         def task() -> EpisodeScript:
             actor_map = self.storage.get_actor_map()
@@ -2103,6 +2114,7 @@ class EpisodeStudioView(ctk.CTkFrame):
                 actor_map=actor_map,
                 mock_mode=use_mock,
                 skip_existing=skip_existing,
+                motion_mode=motion_mode,
                 progress_cb=lambda p, m: (self._set_progress(p, m), self._append_log(m)),
             )
 
@@ -2147,6 +2159,7 @@ class EpisodeStudioView(ctk.CTkFrame):
         use_mock = self.get_mock_mode()
         skip_existing = self.skip_existing_var.get()
         run_qc = self.auto_regen_qc_var.get()
+        motion_mode = "local_25d_motion" if self.local_25d_motion_var.get() else "ai_video"
 
         def task() -> EpisodeScript:
             actor_map = self.storage.get_actor_map()
@@ -2172,6 +2185,7 @@ class EpisodeStudioView(ctk.CTkFrame):
                 actor_map=actor_map,
                 mock_mode=use_mock,
                 skip_existing=skip_existing,
+                motion_mode=motion_mode,
                 progress_cb=lambda p, m: (self._set_progress(0.50 + p * 0.50, m), self._append_log(m)),
             )
 

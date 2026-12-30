@@ -12,7 +12,7 @@ import wave
 from pathlib import Path
 from typing import Callable, Optional
 
-from PIL import Image, ImageDraw, ImageFilter, ImageOps
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageOps
 
 from core.config import AppConfig
 from core.schemas import EpisodeScript, RenderOutputSummary, Scene
@@ -280,6 +280,154 @@ class VideoEditor:
             ]
         )
         return output_clip_path
+
+    def create_25d_parallax_clip(
+        self,
+        image_path: Path,
+        output_clip_path: Path,
+        duration_seconds: int = 5,
+        aspect_ratio: str = "16:9",
+        scene_number: int = 1,
+        camera_hint: str = "",
+        fps: int = 24,
+    ) -> Path:
+        """Mesin Animasi 2.5D Parallax 0-Token (tanpa AI Video): memisahkan layer depth latar & subjek agar terasa berdimensi, tidak flat, dan hemat token."""
+        width, height = (1280, 720) if aspect_ratio == "16:9" else (720, 1280)
+        dur = max(2, int(duration_seconds))
+        total_frames = max(fps * 2, dur * fps)
+        output_clip_path.parent.mkdir(parents=True, exist_ok=True)
+
+        tmp_dir = output_clip_path.parent / f"_25d_tmp_{output_clip_path.stem}"
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        bg_path = tmp_dir / "bg_depth.png"
+        fg_path = tmp_dir / "fg_subject.png"
+
+        try:
+            # 1. Siapkan layer Background (sedikit lebih lebar + soft DoF blur) & Foreground (subjek tajam ber-feather radial)
+            work_w, work_h = int(width * 1.16), int(height * 1.16)
+            with Image.open(image_path) as src:
+                base_img = ImageOps.fit(src.convert("RGB"), (work_w, work_h), method=Image.Resampling.LANCZOS)
+
+            bg_img = base_img.filter(ImageFilter.GaussianBlur(radius=6.5))
+            bg_img = ImageEnhance.Brightness(bg_img).enhance(0.88)
+            bg_img.save(bg_path, format="PNG")
+
+            # Buat mask radial elips halus agar subjek tengah tajam & menyatu mulus dengan DoF latar
+            fg_w, fg_h = int(width * 1.10), int(height * 1.10)
+            fg_rgb = ImageOps.fit(base_img, (fg_w, fg_h), method=Image.Resampling.LANCZOS)
+            mask = Image.new("L", (fg_w, fg_h), 0)
+            cx, cy = fg_w / 2.0, fg_h * 0.48
+            rx, ry = fg_w * 0.42, fg_h * 0.42
+            # Bangun gradien radial cepat di level baris/piksel via resize dari peta 160px
+            small_w, small_h = 160, max(90, int(160 * fg_h / fg_w))
+            small_mask = Image.new("L", (small_w, small_h), 0)
+            px = small_mask.load()
+            scx, scy = small_w / 2.0, small_h * 0.48
+            srx, sry = small_w * 0.44, small_h * 0.44
+            for yy in range(small_h):
+                dy = (yy - scy) / max(1.0, sry)
+                dy2 = dy * dy
+                for xx in range(small_w):
+                    dx = (xx - scx) / max(1.0, srx)
+                    dist = math.sqrt(dx * dx + dy2)
+                    if dist <= 0.55:
+                        alpha = 255
+                    elif dist >= 1.0:
+                        alpha = 0
+                    else:
+                        t = (dist - 0.55) / 0.45
+                        # Smoothstep falloff
+                        alpha = int(255 * (1.0 - (t * t * (3.0 - 2.0 * t))))
+                    px[xx, yy] = alpha
+            mask = small_mask.resize((fg_w, fg_h), Image.Resampling.BICUBIC)
+            fg_rgba = fg_rgb.convert("RGBA")
+            fg_rgba.putalpha(mask)
+            fg_rgba.save(fg_path, format="PNG")
+
+            # 2. Pilih koreografi kamera bervariasi per scene / arahan kamera
+            hint = (camera_hint or "").lower()
+            if any(k in hint for k in ("pull", "wide", "mundur", "reveal")):
+                mode = 3
+            elif any(k in hint for k in ("shake", "punch", "kaget", "dramatic", "teriak", "pecat")):
+                mode = 2
+            elif any(k in hint for k in ("pan", "geser", "track", "ikuti")):
+                mode = 1
+            else:
+                mode = (max(1, int(scene_number)) - 1) % 4
+
+            if mode == 0:
+                # Push-in parallax: latar zoom pelan, subjek bergerak maju & bernapas halus
+                bg_zp = (
+                    f"zoompan=z='min(1.0+0.04*(on/{total_frames}),1.05)':d={total_frames}:"
+                    f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={width}x{height}:fps={fps}"
+                )
+                fg_x = f"(W-w)/2 + 10*sin(2*PI*t/{dur})"
+                fg_y = f"(H-h)/2 - 14*(t/{dur}) + 5*cos(2*PI*t/2.6)"
+            elif mode == 1:
+                # Pan reveal: latar geser kanan->kiri pelan, subjek geser kiri->kanan (efek paralaks 2.5D)
+                bg_zp = (
+                    f"zoompan=z='1.04':d={total_frames}:"
+                    f"x='(iw-iw/zoom)*0.5 + 16*(on/{total_frames}-0.5)':y='ih/2-(ih/zoom/2)':s={width}x{height}:fps={fps}"
+                )
+                fg_x = f"(W-w)/2 - 28*(t/{dur}-0.5)"
+                fg_y = f"(H-h)/2 + 6*sin(2*PI*t/3.0)"
+            elif mode == 2:
+                # Dramatic punch / comedy energy: zoom cepat + micro-bobbing energik
+                bg_zp = (
+                    f"zoompan=z='min(1.0+0.07*(on/{total_frames}),1.08)':d={total_frames}:"
+                    f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={width}x{height}:fps={fps}"
+                )
+                fg_x = f"(W-w)/2 + 7*sin(t*7.5)"
+                fg_y = f"(H-h)/2 - 10*(t/{dur}) + 6*cos(t*6.0)"
+            else:
+                # Pull-out diorama reveal: mulai dekat -> mundur memperlihatkan seluruh diorama 3D
+                bg_zp = (
+                    f"zoompan=z='max(1.08-0.07*(on/{total_frames}),1.01)':d={total_frames}:"
+                    f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={width}x{height}:fps={fps}"
+                )
+                fg_x = f"(W-w)/2 + 8*cos(2*PI*t/{dur})"
+                fg_y = f"(H-h)/2 + 12*(t/{dur}-0.5)"
+
+            filter_complex = (
+                f"[0:v]{bg_zp}[bg];"
+                f"[1:v]format=rgba[fg];"
+                f"[bg][fg]overlay=x='{fg_x}':y='{fg_y}':shortest=1,"
+                f"vignette=PI/6,format=yuv420p[outv]"
+            )
+
+            self.run_ffmpeg(
+                [
+                    "-loop",
+                    "1",
+                    "-i",
+                    str(bg_path),
+                    "-loop",
+                    "1",
+                    "-i",
+                    str(fg_path),
+                    "-filter_complex",
+                    filter_complex,
+                    "-map",
+                    "[outv]",
+                    "-t",
+                    str(dur),
+                    "-r",
+                    str(fps),
+                    "-c:v",
+                    "libx264",
+                    "-preset",
+                    "veryfast",
+                    "-crf",
+                    "22",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-an",
+                    str(output_clip_path),
+                ]
+            )
+            return output_clip_path
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
 
     # ------------------------------------------------------------------
     # Subtitle Generators: SRT (YouTube CC) + ASS Safe-Zone Reels/TikTok

@@ -17,7 +17,7 @@ from agents.producer import ProducerAgent
 from agents.showrunner import ShowrunnerAgent
 from agents.social_packager import SocialPackagerAgent
 from core.config import AppConfig, run_with_retry
-from core.schemas import ActorProfile, EpisodeScript, FrameCritique, RenderOutputSummary, SocialMediaPack
+from core.schemas import VISUAL_STYLE_PRESETS, ActorProfile, EpisodeScript, FrameCritique, RenderOutputSummary, SocialMediaPack
 from core.storage import StudioStorage
 from core.video_editor import VideoEditor
 
@@ -326,7 +326,7 @@ class TestEndToEndMockPipeline(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.storage.delete_theme("presenter_ai")
 
-        # 4. Verifikasi seluruh 7 Visual Style Presets (termasuk 2D Komik, 2D Kartun Nusantara, 2D Chibi Flat)
+        # 4. Verifikasi seluruh 10 Visual Style Presets (termasuk 3D Depth & 2D styles)
         expected_styles = [
             ("realistic_human", "Photorealistic"),
             ("2d_realistic", "2D cinematic"),
@@ -335,6 +335,9 @@ class TestEndToEndMockPipeline(unittest.TestCase):
             ("2d_chibi_flat", "flat vector chibi"),
             ("2d_lego", "LEGO"),
             ("2d_roblox", "Roblox"),
+            ("3d_cel_roblox", "cel-shaded blocky"),
+            ("3d_stickman_kocak", "stickman"),
+            ("3d_diorama", "tilt-shift miniature diorama"),
         ]
         self.assertEqual(len(VISUAL_STYLE_PRESETS), len(expected_styles))
         for style_key, expected_token in expected_styles:
@@ -352,6 +355,47 @@ class TestEndToEndMockPipeline(unittest.TestCase):
             self.assertIn(expected_token, ep_style.scenes[0].image_prompt or "")
             if style_key != "realistic_human":
                 self.assertNotIn("Photorealistic live-action", ep_style.scenes[0].image_prompt or "")
+
+    def test_local_25d_parallax_motion_zero_token(self) -> None:
+        ffmpeg_ok, _ = self.editor.check_ffmpeg_available()
+        self.assertTrue(ffmpeg_ok)
+        actors = self.storage.seed_sample_actors()
+        actor_map = self.storage.get_actor_map()
+
+        ep = self.showrunner.generate_script(
+            series_title="Tes 2.5D Hemat Token",
+            episode_number=1,
+            idea="Uji mode animasi 0-token 2.5D parallax untuk 3D Cel-Shaded.",
+            actors=actors[:1],
+            visual_style=VISUAL_STYLE_PRESETS["3d_cel_roblox"]["prompt"],
+            visual_style_preset="3d_cel_roblox",
+            aspect_ratio="9:16",
+            num_scenes=2,
+            mock_mode=True,
+        )
+        ep.scenes[0].audio_mode = "native_video_audio"  # harus fallback ke TTS saat local_25d_motion
+        ep = self.director.build_prompts(ep, actor_map=actor_map, mock_mode=True)
+        ep = self.producer.generate_all_frames(ep, actor_map=actor_map, mock_mode=True)
+        ep = self.producer.generate_all_clips_and_audio(
+            ep,
+            actor_map=actor_map,
+            mock_mode=True,
+            skip_existing=False,
+            motion_mode="local_25d_motion",
+        )
+        self.assertEqual(ep.motion_mode, "local_25d_motion")
+        for sc in ep.scenes:
+            self.assertTrue(Path(sc.clip_path or "").exists())
+            self.assertTrue(Path(sc.audio_path or "").exists())
+            probe = subprocess.run(
+                ["ffprobe", "-v", "error", "-show_streams", "-of", "json", str(sc.clip_path)],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            vstream = next(st for st in json.loads(probe.stdout)["streams"] if st.get("codec_type") == "video")
+            self.assertEqual(vstream.get("width"), 720)
+            self.assertEqual(vstream.get("height"), 1280)
 
 
 if __name__ == "__main__":
