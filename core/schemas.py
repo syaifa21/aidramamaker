@@ -121,6 +121,7 @@ class Scene(BaseModel):
 
     # Diisi oleh Agent 3 (Producer)
     frame_path: Optional[str] = None
+    background_path: Optional[str] = None
     clip_path: Optional[str] = None
     audio_path: Optional[str] = None
 
@@ -233,20 +234,20 @@ VISUAL_STYLE_PRESETS: dict[str, dict[str, str]] = {
         "prompt": "Vibrant 2D stylized Roblox blocky avatar animation style, charming blocky avatars with expressive faces, colorful stylized game-world environment, clean bold outlines, modern 2D gaming animation",
         "likeness_rule": "Adapt each reference actor ({names}) into a vibrant 2D stylized Roblox blocky avatar keeping their signature hair, facial expression, and outfit style. Clean 2D Roblox animation still, no text, no watermark.",
     },
-    "3d_cel_roblox": {
-        "label": "3D Blok Cel-Shaded (Depth)",
-        "prompt": "3D cel-shaded blocky stylized animation with thick bold black ink outlines, chunky 3D volumetric proportions, expressive big cartoon eyes and dynamic mouth, strong 3D rim lighting, ambient occlusion shadows, and shallow depth-of-field 3D background with atmospheric haze, Blender/Unreal stylized 3D toon render",
-        "likeness_rule": "Adapt each reference actor ({names}) into a 3D cel-shaded blocky character with bold ink outlines, expressive anime-cartoon face, volumetric 3D hair and outfit, and clear foreground-background depth separation. No flat 2D look, no text, no watermark.",
+    "2d_blok_depth": {
+        "label": "2D Blok Cel-Shaded (Depth)",
+        "prompt": "2D cel-shaded blocky stylized cartoon illustration with thick bold black ink outlines, expressive big cartoon eyes and dynamic mouth, strong rim lighting, multi-layer 2D atmospheric depth, soft background depth-of-field blur, strictly 2D animation with rich parallax depth (no 3D render)",
+        "likeness_rule": "Adapt each reference actor ({names}) into a 2D cel-shaded blocky cartoon character with bold ink outlines, expressive anime-cartoon face, layered shading, and clear foreground-background 2D depth separation. Strictly 2D illustration, no 3D render, no text, no watermark.",
     },
-    "3d_stickman_kocak": {
-        "label": "3D Stickman Kocak",
-        "prompt": "3D stylized comedy stickman animation, glossy round white/cream 3D head with expressive funny cartoon face, thin black 3D cylindrical limbs, colorful 3D outfit accessories, set in a vibrant 3D miniature city or neighborhood with warm sunlight, soft ambient occlusion shadows, and cinematic depth of field",
-        "likeness_rule": "Adapt each reference actor ({names}) into a hilarious 3D round-headed stickman character keeping their signature hair/hat, facial expression, and outfit colors, placed in a rich 3D environment with strong depth and lighting. No text, no watermark.",
+    "2d_stickman_kocak": {
+        "label": "2D Stickman Kocak (Depth)",
+        "prompt": "2D comedy cartoon stickman animation, cel-shaded round white/cream head with expressive funny cartoon face, thin black limbs, colorful 2D outfit accessories, set in a multi-layered 2D parallax city or forest background with warm sunbeams, atmospheric haze, and soft background depth blur (strictly 2D cartoon, no 3D render)",
+        "likeness_rule": "Adapt each reference actor ({names}) into a hilarious 2D round-headed cartoon stickman character keeping their signature hair/hat, facial expression, and outfit colors, placed in a multi-layered 2D environment with strong depth and lighting. Strictly 2D illustration, no 3D render, no text, no watermark.",
     },
-    "3d_diorama": {
-        "label": "3D Diorama Miniatur",
-        "prompt": "3D tilt-shift miniature diorama animation style, handcrafted toy-like 3D characters and cozy Indonesian/urban buildings, warm golden volumetric sunlight, soft bokeh depth-of-field blur, rich tactile clay/wood/plastic 3D textures, Pixar-inspired miniature world",
-        "likeness_rule": "Adapt each reference actor ({names}) into a charming 3D miniature figurine character keeping their signature hair, expression, and outfit inside a warm tilt-shift 3D diorama with strong foreground-background depth. No text, no watermark.",
+    "2d_diorama_depth": {
+        "label": "2D Diorama Berlapis (Depth)",
+        "prompt": "2D layered paper-cut and storybook diorama illustration style, charming 2D characters and cozy Indonesian/urban buildings arranged in distinct foreground, midground, and background planes, warm golden sunlight, soft atmospheric depth blur, strictly 2D illustration (no 3D render)",
+        "likeness_rule": "Adapt each reference actor ({names}) into a charming 2D storybook cartoon character keeping their signature hair, expression, and outfit inside a multi-layered 2D diorama with strong foreground-background depth. Strictly 2D illustration, no 3D render, no text, no watermark.",
     },
 }
 
@@ -261,7 +262,7 @@ class EpisodeScript(BaseModel):
     theme_id: str = Field(default="drama_ai", max_length=64)
     theme_name: str = Field(default="Drama AI", max_length=120)
     visual_style_preset: str = Field(default="realistic_human", max_length=64)
-    motion_mode: Literal["ai_video", "local_25d_motion"] = "ai_video"
+    motion_mode: Literal["ai_video", "local_25d_motion", "puppet_2d"] = "ai_video"
     director_instruction: str = Field(default="", max_length=1500)
     genre: str = Field(default="Drama Thriller", max_length=100)
     visual_style: str = Field(

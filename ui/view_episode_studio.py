@@ -615,14 +615,29 @@ class EpisodeStudioView(ctk.CTkFrame):
             text_color="#FDE68A",
         ).pack(side="left", padx=(0, 12))
 
-        self.local_25d_motion_var = ctk.BooleanVar(value=False)
-        ctk.CTkCheckBox(
+        ctk.CTkLabel(
             chk_row,
-            text="0-Token Gerak 2.5D (Hemat Token Video)",
-            variable=self.local_25d_motion_var,
+            text="Animasi:",
             font=ctk.CTkFont(size=11, weight="bold"),
             text_color="#7DD3FC",
-        ).pack(side="left")
+        ).pack(side="left", padx=(0, 6))
+
+        self.motion_mode_option = ctk.CTkOptionMenu(
+            chk_row,
+            values=[
+                "AI Video Omni",
+                "0-Token 2.5D Parallax",
+                "0-Token Puppet (Mulut/Tangan + BG Reuse)",
+            ],
+            width=245,
+            height=26,
+            font=ctk.CTkFont(size=11),
+            fg_color="#1E3A5F",
+            button_color="#0284C7",
+            button_hover_color="#0369A1",
+        )
+        self.motion_mode_option.set("AI Video Omni")
+        self.motion_mode_option.pack(side="left")
 
         btn_bar = ctk.CTkFrame(hdr, fg_color="transparent")
         btn_bar.grid(row=0, column=1, sticky="e")
@@ -1339,7 +1354,13 @@ class EpisodeStudioView(ctk.CTkFrame):
         preset_key = script.visual_style_preset if script.visual_style_preset in VISUAL_STYLE_PRESETS else "realistic_human"
         self.selected_visual_style_preset = preset_key
         self.visual_style_preset_seg.set(VISUAL_STYLE_PRESETS[preset_key]["label"])
-        self.local_25d_motion_var.set(getattr(script, "motion_mode", "ai_video") == "local_25d_motion")
+        mm = getattr(script, "motion_mode", "ai_video")
+        if mm == "puppet_2d":
+            self.motion_mode_option.set("0-Token Puppet (Mulut/Tangan + BG Reuse)")
+        elif mm == "local_25d_motion":
+            self.motion_mode_option.set("0-Token 2.5D Parallax")
+        else:
+            self.motion_mode_option.set("AI Video Omni")
         self.visual_style_entry.delete(0, "end")
         self.visual_style_entry.insert(0, script.visual_style)
         if script.director_instruction:
@@ -2099,13 +2120,21 @@ class EpisodeStudioView(ctk.CTkFrame):
 
         self._run_background(task, done)
 
+    def _selected_motion_mode(self) -> str:
+        val = self.motion_mode_option.get()
+        if "Puppet" in val:
+            return "puppet_2d"
+        if "2.5D" in val:
+            return "local_25d_motion"
+        return "ai_video"
+
     def _on_generate_all_clips_audio(self) -> None:
         if not self.current_script:
             return
         script = self.current_script
         use_mock = self.get_mock_mode()
         skip_existing = self.skip_existing_var.get()
-        motion_mode = "local_25d_motion" if self.local_25d_motion_var.get() else "ai_video"
+        motion_mode = self._selected_motion_mode()
 
         def task() -> EpisodeScript:
             actor_map = self.storage.get_actor_map()
@@ -2159,10 +2188,19 @@ class EpisodeStudioView(ctk.CTkFrame):
         use_mock = self.get_mock_mode()
         skip_existing = self.skip_existing_var.get()
         run_qc = self.auto_regen_qc_var.get()
-        motion_mode = "local_25d_motion" if self.local_25d_motion_var.get() else "ai_video"
+        motion_mode = self._selected_motion_mode()
 
         def task() -> EpisodeScript:
             actor_map = self.storage.get_actor_map()
+            if motion_mode == "puppet_2d":
+                return self.producer.generate_all_clips_and_audio(
+                    script=script,
+                    actor_map=actor_map,
+                    mock_mode=use_mock,
+                    skip_existing=skip_existing,
+                    motion_mode=motion_mode,
+                    progress_cb=lambda p, m: (self._set_progress(p, m), self._append_log(m)),
+                )
             self.producer.generate_all_frames(
                 script=script,
                 actor_map=actor_map,

@@ -51,6 +51,7 @@ class StudioStorage:
         self.db_path = config.db_path
         self.talent_bank_dir = config.talent_bank_dir
         self.projects_dir = config.projects_dir
+        self.backgrounds_dir = config.base_dir / "backgrounds"
         self.ensure_directories()
         self.init_db()
         self.ensure_default_themes()
@@ -58,6 +59,7 @@ class StudioStorage:
     def ensure_directories(self) -> None:
         self.talent_bank_dir.mkdir(parents=True, exist_ok=True)
         self.projects_dir.mkdir(parents=True, exist_ok=True)
+        self.backgrounds_dir.mkdir(parents=True, exist_ok=True)
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -127,6 +129,14 @@ class StudioStorage:
     def get_actor_full_body_path(self, actor_id: str) -> Optional[Path]:
         path = self.actor_dir(actor_id) / "full_body.png"
         return path if path.exists() else None
+
+    def get_actor_sprite_path(self, actor_id: str) -> Path:
+        return self.actor_dir(actor_id) / "sprite.png"
+
+    def get_background_path(self, location: str, style_preset: str, aspect_ratio: str) -> Path:
+        key = slugify_id(f"{location}_{style_preset}_{aspect_ratio.replace(':', 'x')}", fallback="bg")
+        self.backgrounds_dir.mkdir(parents=True, exist_ok=True)
+        return self.backgrounds_dir / f"{key}.png"
 
     def list_actors(self) -> list[ActorProfile]:
         actors: list[ActorProfile] = []

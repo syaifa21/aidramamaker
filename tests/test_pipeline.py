@@ -335,9 +335,9 @@ class TestEndToEndMockPipeline(unittest.TestCase):
             ("2d_chibi_flat", "flat vector chibi"),
             ("2d_lego", "LEGO"),
             ("2d_roblox", "Roblox"),
-            ("3d_cel_roblox", "cel-shaded blocky"),
-            ("3d_stickman_kocak", "stickman"),
-            ("3d_diorama", "tilt-shift miniature diorama"),
+            ("2d_blok_depth", "cel-shaded blocky"),
+            ("2d_stickman_kocak", "stickman"),
+            ("2d_diorama_depth", "layered paper-cut"),
         ]
         self.assertEqual(len(VISUAL_STYLE_PRESETS), len(expected_styles))
         for style_key, expected_token in expected_styles:
@@ -365,10 +365,10 @@ class TestEndToEndMockPipeline(unittest.TestCase):
         ep = self.showrunner.generate_script(
             series_title="Tes 2.5D Hemat Token",
             episode_number=1,
-            idea="Uji mode animasi 0-token 2.5D parallax untuk 3D Cel-Shaded.",
+            idea="Uji mode animasi 0-token 2.5D parallax untuk 2D Blok Cel-Shaded.",
             actors=actors[:1],
-            visual_style=VISUAL_STYLE_PRESETS["3d_cel_roblox"]["prompt"],
-            visual_style_preset="3d_cel_roblox",
+            visual_style=VISUAL_STYLE_PRESETS["2d_blok_depth"]["prompt"],
+            visual_style_preset="2d_blok_depth",
             aspect_ratio="9:16",
             num_scenes=2,
             mock_mode=True,
@@ -396,6 +396,44 @@ class TestEndToEndMockPipeline(unittest.TestCase):
             vstream = next(st for st in json.loads(probe.stdout)["streams"] if st.get("codec_type") == "video")
             self.assertEqual(vstream.get("width"), 720)
             self.assertEqual(vstream.get("height"), 1280)
+
+    def test_puppet_2d_mouth_hands_and_background_reuse(self) -> None:
+        ffmpeg_ok, _ = self.editor.check_ffmpeg_available()
+        self.assertTrue(ffmpeg_ok)
+        actors = self.storage.seed_sample_actors()
+        actor_map = self.storage.get_actor_map()
+
+        ep = self.showrunner.generate_script(
+            series_title="Tes Puppet 2D",
+            episode_number=1,
+            idea="Uji animasi puppet mulut tangan dan reuse background.",
+            actors=actors[:2],
+            visual_style=VISUAL_STYLE_PRESETS["2d_stickman_kocak"]["prompt"],
+            visual_style_preset="2d_stickman_kocak",
+            aspect_ratio="9:16",
+            num_scenes=2,
+            mock_mode=True,
+        )
+        # Paksa lokasi sama pada kedua scene -> background wajib di-reuse!
+        ep.scenes[0].location = "Hutan Tropis 2D"
+        ep.scenes[1].location = "Hutan Tropis 2D"
+        ep = self.director.build_prompts(ep, actor_map=actor_map, mock_mode=True)
+        ep = self.producer.generate_all_clips_and_audio(
+            ep,
+            actor_map=actor_map,
+            mock_mode=True,
+            skip_existing=False,
+            motion_mode="puppet_2d",
+        )
+        self.assertEqual(ep.motion_mode, "puppet_2d")
+        self.assertIsNotNone(ep.scenes[0].background_path)
+        self.assertEqual(ep.scenes[0].background_path, ep.scenes[1].background_path)
+        self.assertTrue(Path(ep.scenes[0].background_path or "").exists())
+        self.assertTrue(self.storage.get_actor_sprite_path(actors[0].actor_id).exists())
+        for sc in ep.scenes:
+            self.assertTrue(Path(sc.clip_path or "").exists())
+            self.assertTrue(Path(sc.audio_path or "").exists())
+            self.assertGreater(Path(sc.clip_path or "").stat().st_size, 5_000)
 
 
 if __name__ == "__main__":

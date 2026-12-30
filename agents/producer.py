@@ -17,6 +17,7 @@ import requests
 from PIL import Image, ImageDraw, ImageOps
 
 from core.config import AppConfig, run_with_retry
+from core.puppet_animator import PuppetAnimator, extract_character_cutout
 from core.schemas import ActorProfile, EpisodeScript, Scene
 from core.storage import StudioStorage, load_ui_font
 from core.video_editor import VideoEditor
@@ -45,6 +46,8 @@ class ProducerAgent:
         self.config = config
         self.storage = storage
         self.video_editor = video_editor
+        self.puppet_animator = PuppetAnimator(config)
+        self._bg_lock = threading.Lock()
 
     # ------------------------------------------------------------------
     # Orchestration Helpers (Parallel-Safe + Resume + Auto-Retry)
@@ -112,7 +115,7 @@ class ProducerAgent:
         total = len(script.scenes)
         use_mock = self.config.mock_mode if mock_mode is None else mock_mode
         effective_motion = motion_mode or getattr(script, "motion_mode", "ai_video")
-        if effective_motion not in ("ai_video", "local_25d_motion"):
+        if effective_motion not in ("ai_video", "local_25d_motion", "puppet_2d"):
             effective_motion = "ai_video"
         script.motion_mode = effective_motion  # type: ignore[assignment]
         workers = max(1, min(self.config.producer_max_workers, total))
@@ -120,42 +123,20 @@ class ProducerAgent:
         completed = 0
 
         if progress_cb:
-            mode_label = "0-Token 2.5D Parallax" if effective_motion == "local_25d_motion" else "I2V Omni"
+            mode_label = {
+                "puppet_2d": "0-Token Puppet (Mulut/Tangan + BG Reuse)",
+                "local_25d_motion": "0-Token 2.5D Parallax",
+                "ai_video": "I2V Omni",
+            }.get(effective_motion, "I2V Omni")
             progress_cb(
                 0.05,
                 f"[Producer] Membuat klip ({mode_label}) & audio untuk {total} scene paralel ({workers} worker, resume={skip_existing})...",
             )
 
-        def _work(scene: Scene) -> tuple[Scene, Path, Path, Optional[Path], bool]:
-            expected_frame = paths["root"] / "frames" / f"scene_{scene.scene_number:02d}.png"
-            if expected_frame.exists() and expected_frame.stat().st_size > 1024:
-                frame_file = expected_frame
-            else:
-                frame_file = run_with_retry(
-                    lambda: self.generate_first_frame(scene, script, paths["root"], actor_map, mock_mode=use_mock)
-                )
-            scene.frame_path = str(frame_file)
-
-            expected_clip = paths["root"] / "clips" / f"scene_{scene.scene_number:02d}.mp4"
-            clip_skipped = False
-            if skip_existing and expected_clip.exists() and expected_clip.stat().st_size > 4096:
-                clip_file = expected_clip
-                clip_skipped = True
-            else:
-                clip_file = run_with_retry(
-                    lambda: self.generate_video_clip(
-                        scene,
-                        script,
-                        paths["root"],
-                        actor_map,
-                        mock_mode=use_mock,
-                        motion_mode=effective_motion,
-                    )
-                )
-
-            # Jika mode LIVE + AI Video + native_video_audio (lip-sync langsung Omni), tidak perlu panggil TTS terpisah (hemat biaya!)
+        def _work(scene: Scene) -> tuple[Scene, Optional[Path], Path, Optional[Path], bool]:
+            # 1. Audio TTS (jika puppet_2d, audio wajib dibuat DULU sebelum lip-sync!)
             audio_file: Optional[Path] = None
-            if (not use_mock) and effective_motion != "local_25d_motion" and scene.audio_mode == "native_video_audio":
+            if (not use_mock) and effective_motion == "ai_video" and scene.audio_mode == "native_video_audio":
                 audio_file = None
             else:
                 existing_audio = next(
@@ -173,19 +154,75 @@ class ProducerAgent:
                         lambda: self.generate_tts_audio(scene, script, paths["root"], actor_map, mock_mode=use_mock)
                     )
 
+            expected_clip = paths["root"] / "clips" / f"scene_{scene.scene_number:02d}.mp4"
+            clip_skipped = False
+
+            if effective_motion == "puppet_2d":
+                frame_file: Optional[Path] = Path(scene.frame_path) if scene.frame_path and Path(scene.frame_path).exists() else None
+                bg_path = self.ensure_reusable_background(scene=scene, script=script, mock_mode=use_mock)
+                scene.background_path = str(bg_path)
+                if skip_existing and expected_clip.exists() and expected_clip.stat().st_size > 4096:
+                    clip_file = expected_clip
+                    clip_skipped = True
+                else:
+                    cast_ids = scene.cast_actor_ids or list(actor_map.keys())[:1]
+                    actor_sprites: list[tuple[str, Path]] = []
+                    for aid in cast_ids:
+                        sp = self.ensure_actor_sprite(aid, actor_map, use_mock)
+                        if sp is not None:
+                            actor_sprites.append((aid, sp))
+                    clip_file = self.puppet_animator.render_puppet_scene_clip(
+                        background_path=bg_path,
+                        actor_sprites=actor_sprites,
+                        primary_speaker_id=scene.primary_speaker_id(),
+                        audio_path=audio_file,
+                        output_clip_path=expected_clip,
+                        duration_seconds=scene.duration_seconds,
+                        aspect_ratio=script.aspect_ratio,
+                        scene_number=scene.scene_number,
+                    )
+                return scene, frame_file, clip_file, audio_file, clip_skipped
+
+            expected_frame = paths["root"] / "frames" / f"scene_{scene.scene_number:02d}.png"
+            if expected_frame.exists() and expected_frame.stat().st_size > 1024:
+                frame_file = expected_frame
+            else:
+                frame_file = run_with_retry(
+                    lambda: self.generate_first_frame(scene, script, paths["root"], actor_map, mock_mode=use_mock)
+                )
+            scene.frame_path = str(frame_file)
+
+            if skip_existing and expected_clip.exists() and expected_clip.stat().st_size > 4096:
+                clip_file = expected_clip
+                clip_skipped = True
+            else:
+                clip_file = run_with_retry(
+                    lambda: self.generate_video_clip(
+                        scene,
+                        script,
+                        paths["root"],
+                        actor_map,
+                        mock_mode=use_mock,
+                        motion_mode=effective_motion,
+                    )
+                )
+
             return scene, frame_file, clip_file, audio_file, clip_skipped
 
         with ThreadPoolExecutor(max_workers=workers) as pool:
             futures = {pool.submit(_work, sc): sc for sc in script.scenes}
             for fut in as_completed(futures):
                 scene, frame_file, clip_file, audio_file, skipped = fut.result()
-                scene.frame_path = str(frame_file)
+                if frame_file is not None:
+                    scene.frame_path = str(frame_file)
                 scene.clip_path = str(clip_file)
                 scene.audio_path = str(audio_file) if audio_file else None
                 with lock:
                     completed += 1
                     if skipped:
                         tag = "resume/sudah ada"
+                    elif effective_motion == "puppet_2d":
+                        tag = "0-Token Puppet + BG Reuse"
                     elif effective_motion == "local_25d_motion":
                         tag = "0-Token 2.5D"
                     elif audio_file is None:
@@ -204,6 +241,86 @@ class ProducerAgent:
         if progress_cb:
             progress_cb(1.0, f"[Producer] Semua klip video & audio ({total} scene) siap di-approve!")
         return script
+
+    # ------------------------------------------------------------------
+    # 0-Token Puppet Helpers: Reusable Background Bank & Actor Cutouts
+    # ------------------------------------------------------------------
+
+    def ensure_reusable_background(
+        self,
+        scene: Scene,
+        script: EpisodeScript,
+        mock_mode: bool,
+    ) -> Path:
+        """Mengambil background dari Bank Background jika sudah ada (0 token), atau membuat 1x tanpa karakter untuk di-reuse."""
+        bg_path = self.storage.get_background_path(scene.location, script.visual_style_preset, script.aspect_ratio)
+        with self._bg_lock:
+            if bg_path.exists() and bg_path.stat().st_size > 4096:
+                return bg_path
+
+            width, height = (1280, 720) if script.aspect_ratio == "16:9" else (720, 1280)
+            if mock_mode:
+                img = Image.new("RGB", (width, height), color=(24, 52, 46))
+                draw = ImageDraw.Draw(img)
+                for y in range(height):
+                    t = y / max(1, height - 1)
+                    r = int(20 * (1 - t) + 46 * t)
+                    g = int(48 * (1 - t) + 84 * t)
+                    b = int(68 * (1 - t) + 52 * t)
+                    draw.line([(0, y), (width, y)], fill=(r, g, b))
+                # Lapisan siluet kedalaman 2D
+                draw.rectangle([0, int(height * 0.75), width, height], fill=(28, 56, 36))
+                draw.text((32, 32), f"BG REUSE: {scene.location[:40]}", fill="#D1FAE5", font=load_ui_font(20, bold=True))
+                img.save(bg_path, format="PNG")
+                return bg_path
+
+            if not self.config.gemini_api_key:
+                raise RuntimeError("GEMINI_API_KEY belum diisi di .env.")
+
+            from google import genai
+
+            client = genai.Client(api_key=self.config.gemini_api_key, http_options={"api_version": "v1beta"})
+            bg_prompt = (
+                f"Background environment only for {scene.location}, {scene.time_of_day}, mood: {scene.mood}. "
+                f"Style: {script.visual_style}. "
+                f"Rich layered 2D depth (foreground foliage/framing, midground architecture/trees, atmospheric distant background). "
+                f"IMPORTANT: Empty scene with NO people, NO characters, NO animals, NO text, NO watermark."
+            )
+            interaction = run_with_retry(
+                lambda: client.interactions.create(
+                    model=self.config.gemini_image_model,
+                    input=bg_prompt,
+                    response_format={
+                        "type": "image",
+                        "aspect_ratio": script.aspect_ratio,
+                        "image_size": "1K",
+                    },
+                )
+            )
+            if not interaction.output_image or not interaction.output_image.data:
+                raise RuntimeError(f"Model gambar gagal membuat background reusable untuk {scene.location}")
+            bg_path.write_bytes(base64.b64decode(interaction.output_image.data))
+            return bg_path
+
+    def ensure_actor_sprite(
+        self,
+        actor_id: str,
+        actor_map: dict[str, ActorProfile],
+        mock_mode: bool,
+    ) -> Optional[Path]:
+        """Menyiapkan sprite RGBA transparan dari Talent Bank (cache permanen di talent_bank/{actor_id}/sprite.png)."""
+        sprite_path = self.storage.get_actor_sprite_path(actor_id)
+        if sprite_path.exists() and sprite_path.stat().st_size > 2048:
+            return sprite_path
+
+        src = self.storage.get_actor_full_body_path(actor_id) or self.storage.get_actor_front_path(actor_id)
+        if not src.exists():
+            if actor_id in actor_map:
+                actor = actor_map[actor_id]
+                src = self.storage.generate_mock_actor_portrait(actor.name, actor.role_archetype)
+            else:
+                return None
+        return extract_character_cutout(src, sprite_path)
 
     # ------------------------------------------------------------------
     # 1. First-Frame Image Generation (with Actor Reference Images)
